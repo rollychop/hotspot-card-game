@@ -61,6 +61,7 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         visiting = null
+        nearby.use(null)
         web.addJavascriptInterface(bridge, "App")
         thread {
             val url = Table.open(this).hostUrl
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
         if (to.scheme != "http" || to.host.isNullOrEmpty()) return
         nearby.stop()
         visiting = to
+        nearby.use(to.host)
         // A page served by another phone gets no access to this one.
         web.removeJavascriptInterface("App")
         web.loadUrl("http://${to.host}:${if (to.port > 0) to.port else 8080}/#app=1&name=${Uri.encode(name)}&face=$face")

@@ -130,7 +130,7 @@ GAMES.ludo = {
       if (S === null || S.game !== "ludo" || ludoWaiting) return;
       if (!$("die").firstChild || fresh) $("die").innerHTML = dieFace(S.die || 6);
       syncTokens(); ludoChips(); ludoStatus();
-    });
+    }).catch(e => { if (S) throw e; }); // the table closed while a token was still moving
   },
   rank: p => (S.winner === p.id ? 1e6 : 0) + (p.places ? p.places.reduce((a,b) => a + b, 0) : -9),
   refuse() { ludoStatus(); },

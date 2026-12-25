@@ -1,12 +1,20 @@
 package app.pattaparty
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities.TRANSPORT_ETHERNET
+import android.net.NetworkCapabilities.TRANSPORT_WIFI
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
+import lastcard.localAddresses
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -17,13 +25,14 @@ import java.util.concurrent.TimeUnit
 class Nearby(context: Context) {
     private val app = context.applicationContext
     private val nsd = app.getSystemService(NsdManager::class.java)
+    private val links = app.getSystemService(ConnectivityManager::class.java)
     private val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private var announced: NsdManager.RegistrationListener? = null
     @Volatile private var search: Search? = null
 
     fun announce(host: String, port: Int) {
         hide()
-        val info = NsdServiceInfo().apply { serviceName = "Patta Party $host"; serviceType = TYPE; setPort(port) }
+        val info = NsdServiceInfo().apply { serviceName = "Patta Party $host"; serviceType = TYPE; setPort(port); setAttribute("ip", localAddresses().take(4).joinToString(",")) }
         announced = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {}
             override fun onServiceUnregistered(i: NsdServiceInfo) {}
@@ -42,6 +51,26 @@ class Nearby(context: Context) {
         stop()
         search = Search(mine, found).also { it.start() }
     }
+
+    /** Uses the network that [host] is on, even when the phone would rather use mobile data. Null goes back to normal. */
+    fun use(host: String?) {
+        runCatching { links.bindProcessToNetwork(host?.let(::networkFor)) }
+    }
+
+    @Suppress("DEPRECATION") // the replacement only reports changes, and this needs the state right now
+    private fun local() = links.allNetworks.filter { n ->
+        links.getNetworkCapabilities(n)?.run { hasTransport(TRANSPORT_WIFI) || hasTransport(TRANSPORT_ETHERNET) } ?: false
+    }
+
+    private fun networkFor(host: String): Network? {
+        val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return null
+        return local().find { n -> links.getLinkProperties(n)?.routes?.any { !it.isDefaultRoute && it.matches(address) } ?: false }
+    }
+
+    /** On a friend's hotspot, their phone is the router, so it can be asked directly even if discovery is blocked. */
+    private fun routers(): List<String> = local().mapNotNull { links.getLinkProperties(it) }
+        .flatMap { l -> l.routes.filter { it.isDefaultRoute }.map { it.gateway } + (if (Build.VERSION.SDK_INT >= 30) l.dhcpServerAddress else null) }
+        .filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }.filter { it != "0.0.0.0" }.distinct()
 
     fun stop() {
         search?.stop()
@@ -67,12 +96,8 @@ class Nearby(context: Context) {
         }
 
         private fun check() {
-            // On a friend's hotspot, their phone is the gateway, so it can be asked directly even if discovery is blocked.
-            @Suppress("DEPRECATION")
-            val gateway = wifi.dhcpInfo?.gateway?.takeIf { it != 0 }
-                ?.let { g -> (0..3).joinToString(".") { "${g shr (8 * it) and 255}" } + ":8080" }
             val list = JSONArray()
-            for (place in (places + listOfNotNull(gateway)).filter { it.substringBefore(':') !in mine }.sorted()) {
+            for (place in (places + routers().map { "$it:8080" }).filter { it.substringBefore(':') !in mine }.sorted()) {
                 val t = runCatching { ask(place) }.getOrNull() ?: continue
                 if (t.optString("app") == "pattaparty" && t.optBoolean("open")) list.put(t.put("url", "http://$place"))
             }
@@ -81,7 +106,7 @@ class Nearby(context: Context) {
         }
 
         private fun ask(place: String): JSONObject {
-            val c = URL("http://$place/table").openConnection() as HttpURLConnection
+            val c = URL("http://$place/table").let { networkFor(place.substringBefore(':'))?.openConnection(it) ?: it.openConnection() } as HttpURLConnection
             c.connectTimeout = 900
             c.readTimeout = 900
             return try { JSONObject(c.inputStream.use { it.readNBytesUpTo(2000).decodeToString() }) } finally { c.disconnect() }
@@ -100,12 +125,20 @@ class Nearby(context: Context) {
                 val done = CountDownLatch(1)
                 @Suppress("DEPRECATION")
                 runCatching { nsd.resolveService(s, object : NsdManager.ResolveListener {
-                    override fun onServiceResolved(i: NsdServiceInfo) { i.host?.hostAddress?.takeIf { ':' !in it }?.let { places += "$it:${i.port}" }; done.countDown() }
+                    override fun onServiceResolved(i: NsdServiceInfo) { addresses(i).forEach { places += "$it:${i.port}" }; done.countDown() }
                     override fun onResolveFailed(i: NsdServiceInfo, code: Int) = done.countDown()
                 }) }
                 done.await(3, TimeUnit.SECONDS)
             } }
         }
+        /** Android may report only the IPv6 address, so the table also sends its IPv4 ones along. */
+        private fun addresses(i: NsdServiceInfo): Set<String> {
+            @Suppress("DEPRECATION")
+            val seen = if (Build.VERSION.SDK_INT >= 34) i.hostAddresses else listOfNotNull(i.host)
+            val sent = i.attributes["ip"]?.decodeToString().orEmpty().split(',')
+            return (seen.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress } + sent.filter { it.matches(Regex("[0-9.]{7,15}")) }).toSet()
+        }
+
         override fun onServiceLost(s: NsdServiceInfo) {}
         override fun onDiscoveryStarted(type: String) {}
         override fun onDiscoveryStopped(type: String) {}
