@@ -17,14 +17,15 @@ class RoundTest {
     @Test fun thousandsOfGamesFinishAndNeverLoseACard() {
         for (seed in 0 until 3000) {
             val rng = Random(seed)
-            val r = Round((1..(2 + seed % 5)).map { "p$it" }, rng, seed)
+            val rules = Rules(seed and 1 > 0, seed and 2 > 0, seed and 4 > 0, listOf(5, 7, 10)[seed % 3])
+            val r = Round((1..(2 + seed % 5)).map { "p$it" }, rng, seed, rules)
             var turns = 0
             while (r.winner == null) {
                 val p = r.current
                 val before = r.top
-                val c = Bot.choose(r, p)
+                val c = Bot.choose(r, p, seed % 3)
                 if (rng.nextInt(3) > 0) r.call(p)
-                val err = if (c != null) r.play(p, c.first.id, c.second) else if (r.drawn != null) r.pass(p) else r.draw(p)
+                val err = if (c != null) r.play(p, c.card.id, c.suit, c.target) else if (r.drawn != null) r.pass(p) else r.draw(p)
                 assertNull(err, "seed $seed after $before")
                 if (rng.nextBoolean()) r.exposed?.let { e -> r.catch(r.players.first { it != e }) }
                 assertEquals(108, r.allCards().map { it.id }.toSet().size)
@@ -32,13 +33,15 @@ class RoundTest {
                 assertTrue(++turns < 5000, "seed $seed never ends")
             }
             assertTrue(r.hands.getValue(r.winner!!).isEmpty())
+            assertEquals(0, r.pending)
         }
     }
 
     /** Finds a deal where the first player can play [kind] straight away. */
-    private fun dealWith(n: Int, kind: String): Pair<Round, Card> {
+    private fun dealWith(n: Int, kind: String, rules: Rules = Rules(), also: (Round) -> Boolean = { true }): Pair<Round, Card> {
         for (seed in 0 until 5000) {
-            val r = Round((1..n).map { "p$it" }, Random(seed))
+            val r = Round((1..n).map { "p$it" }, Random(seed), 0, rules)
+            if (!also(r)) continue
             r.hands.getValue("p1").find { it.kind == kind && r.fits("p1", it) }?.let { return r to it }
         }
         error("no deal")
@@ -81,7 +84,7 @@ class RoundTest {
             val r = Round(listOf("p1", "p2", "p3"), Random(seed))
             while (r.winner == null && r.exposed == null) {
                 val c = Bot.choose(r, r.current)
-                if (c != null) r.play(r.current, c.first.id, c.second) else if (r.drawn != null) r.pass(r.current) else r.draw(r.current)
+                if (c != null) r.play(r.current, c.card.id, c.suit) else if (r.drawn != null) r.pass(r.current) else r.draw(r.current)
             }
             val e = r.exposed ?: continue
             assertNotNull(r.catch(e))
@@ -90,5 +93,38 @@ class RoundTest {
             return
         }
         fail("never exposed")
+    }
+
+    @Test fun stackingPassesTheTotalOn() {
+        val (r, c) = dealWith(3, "+2", Rules(stack = true)) { x -> x.hands.getValue("p2").any { it.kind == "+2" } }
+        r.play("p1", c.id, null)
+        assertEquals("p2", r.current); assertEquals(2, r.pending)
+        val plain = r.hands.getValue("p2").first { it.kind != "+2" }
+        assertNotNull(r.play("p2", plain.id, Suit.R), "only a +2 can answer a +2")
+        assertNull(r.play("p2", r.hands.getValue("p2").first { it.kind == "+2" }.id, null))
+        assertEquals(4, r.pending)
+        assertNull(r.draw("p3"))
+        assertEquals(11, r.hands.getValue("p3").size); assertEquals("p1", r.current); assertEquals(0, r.pending)
+    }
+
+    @Test fun drawUntilStopsAtACardThatFits() {
+        val r = (0 until 5000).map { Round(listOf("p1", "p2"), Random(it), 0, Rules(drawUntil = true)) }
+            .first { x -> x.hands.getValue("p1").none { x.playable("p1", it) } }
+        r.draw("p1")
+        assertEquals("p1", r.current); assertNotNull(r.drawn); assertTrue(r.fits("p1", r.drawn!!))
+    }
+
+    @Test fun sevenSwapsAndZeroRotates() {
+        dealWith(3, "7", Rules(sevenZero = true)).let { (r, c) ->
+            val mine = r.hands.getValue("p1") - c; val theirs = r.hands.getValue("p3").toList()
+            assertNotNull(r.play("p1", c.id, null), "needs a partner")
+            assertNull(r.play("p1", c.id, null, "p3"))
+            assertEquals(theirs, r.hands.getValue("p1").toList()); assertEquals(mine, r.hands.getValue("p3").toList())
+        }
+        dealWith(3, "0", Rules(sevenZero = true)).let { (r, c) ->
+            val mine = r.hands.getValue("p1") - c; val last = r.hands.getValue("p3").toList()
+            assertNull(r.play("p1", c.id, null))
+            assertEquals(mine, r.hands.getValue("p2").toList()); assertEquals(last, r.hands.getValue("p1").toList())
+        }
     }
 }

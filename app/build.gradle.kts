@@ -13,14 +13,14 @@ val signing = Properties().apply {
 }
 
 android {
-    namespace = "dev.lastcard"
-    compileSdk = 35
+    namespace = "app.pattaparty"
+    compileSdk = 36
     defaultConfig {
-        applicationId = "dev.lastcard"
+        applicationId = "app.pattaparty"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.1"
     }
     signingConfigs {
         if (!signing.isEmpty) create("own") {

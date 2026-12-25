@@ -1,6 +1,6 @@
 <resources>
     <color name="ink">#1d1726</color>
-    <style name="Theme.LastCard" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Patta" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>
         <item name="android:colorBackground">@color/ink</item>
         <item name="android:statusBarColor">@color/ink</item>

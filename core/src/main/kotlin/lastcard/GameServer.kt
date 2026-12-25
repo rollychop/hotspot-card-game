@@ -20,12 +20,17 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 /** Serves the game page and the live connection. Runs inside the host's phone. */
-class GameServer(preferredPort: Int = 8080, addresses: () -> List<String> = ::localAddresses) {
+class GameServer(
+    preferredPort: Int = 8080,
+    private val appName: String = "Patta Party",
+    onTable: (String?) -> Unit = {},
+    addresses: () -> List<String> = ::localAddresses,
+) {
     val port = (preferredPort..preferredPort + 20).first(::isFree)
     val hostSecret: String = UUID.randomUUID().toString()
     val hostUrl = "http://127.0.0.1:$port/?host=$hostSecret"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } })
+    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } }, onTable = onTable)
 
     private val server = embeddedServer(CIO, port = port, host = "0.0.0.0") {
         install(WebSockets) {
@@ -35,6 +40,9 @@ class GameServer(preferredPort: Int = 8080, addresses: () -> List<String> = ::lo
         }
         routing {
             get("/") { file("index.html", ContentType.Text.Html.withCharset(Charsets.UTF_8)) }
+            for (name in listOf("app.js", "cards.js", "ludo.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
+            get("/style.css") { file("style.css", ContentType.Text.CSS.withCharset(Charsets.UTF_8)) }
+            get("/table") { call.respondText(room.summary().toString(), ContentType.Application.Json) }
             get("/baloo2.woff2") { file("baloo2.woff2", ContentType("font", "woff2")) }
             get("/qr.svg") {
                 val text = call.request.queryParameters["u"].orEmpty()
@@ -53,7 +61,8 @@ class GameServer(preferredPort: Int = 8080, addresses: () -> List<String> = ::lo
     }
 
     private suspend fun ApplicationCall.sendFile(name: String, type: ContentType) {
-        val bytes = GameServer::class.java.classLoader!!.getResourceAsStream("web/$name")!!.use { it.readBytes() }
+        var bytes = GameServer::class.java.classLoader!!.getResourceAsStream("web/$name")!!.use { it.readBytes() }
+        if (name.endsWith(".html")) bytes = bytes.decodeToString().replace("{{APP}}", appName).encodeToByteArray()
         response.headers.append(HttpHeaders.CacheControl, "no-cache")
         respondBytes(bytes, type)
     }
@@ -73,8 +82,8 @@ class GameServer(preferredPort: Int = 8080, addresses: () -> List<String> = ::lo
                 val m = runCatching { Json.parseToJsonElement(frame.readText()).jsonObject }.getOrNull() ?: continue
                 when (m.str("t")) {
                     "ping" -> conn.send(msg("pong"))
-                    "hello" -> if (player == null) {
-                        player = room.hello(conn, m.str("token").orEmpty(), m.str("name").orEmpty(), m.str("host"))
+                    "hello" -> {
+                        player = room.hello(conn, m.str("token").orEmpty(), m.str("name").orEmpty(), m.str("host"), m.int("face") ?: 0, m["claim"]?.let { m.flag("claim") })
                     }
                     else -> player?.let { room.handle(it, m) }
                 }

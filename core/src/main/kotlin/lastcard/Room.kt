@@ -7,40 +7,60 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.random.Random
 
-const val MAX_PLAYERS = 6
+const val SEATS = 6
+const val FACES = 16
+const val REACTIONS = 6
+/** How long to wait for somebody who has already missed two turns. */
+private const val AWAY_TURN = 3_000L
+private val EMPTY = JsonObject(emptyMap())
 
 class Conn {
     val out = Channel<String>(64)
     fun send(o: JsonObject) { if (out.trySend(o.toString()).isFailure) out.close() }
 }
 
-class Player(val id: String, val token: String, var name: String, val host: Boolean, var bot: Boolean) {
+class Player(val id: String, token: String, var name: String, val host: Boolean, var bot: Boolean, var face: Int) {
+    var token = token; private set
+    fun retake(by: String) = apply { token = by }
     /** Real bots can be removed by the host. A bot standing in for a person gives the seat back when they return. */
     val pureBot = bot
     var conn: Conn? = null
     var score = 0
     var wins = 0
+    var lastReaction = 0L
+    /** The last round this seat played, so people who watched go first next time. */
+    var played = 0
+    /** Turns in a row that ran out of time. */
+    var missed = 0
     val connected get() = bot || conn != null
+    val here get() = bot || (conn != null && missed < 2)
 }
 
-/** The one table this phone hosts: who is seated, whose turn it is, and what each person may see. */
+/** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
 class Room(
     private val scope: CoroutineScope,
     private val hostSecret: String,
     private val joinUrls: () -> List<String>,
     private val rng: Random = Random.Default,
-    private val botDelay: LongRange = 1200L..2000L,
     private val awayDelay: Long = 12_000,
+    /** Called with the host's name when friends can join, and null when they can't. */
+    private val onTable: (String?) -> Unit = {},
 ) {
     private val lock = Mutex()
     private val players = mutableListOf<Player>()
-    private var round: Round? = null
+    private var kind = GameKind.CARDS
+    private val rules = GameKind.entries.associateWith { it.tidy(EMPTY) }.toMutableMap()
+    private var match: Match? = null
     private var roundNumber = 0
     private var gained = 0
+    private var champion: String? = null
+    /** Practice against bots: nobody can join and the table isn't announced. */
+    private var solo = false
     private var nextId = 1
     private var urls = joinUrls()
     private var autoJob: Job? = null
     private var autoKey = ""
+    private var deadline = 0L
 
     init {
         scope.launch {
@@ -52,23 +72,45 @@ class Room(
         }
     }
 
-    /** Returns the seated player, or null when the person still has to give a name (or the table is full). */
-    suspend fun hello(conn: Conn, token: String, name: String, secret: String?): Player? = lock.withLock {
+    /** Shown to phones looking for a table. */
+    suspend fun summary() = lock.withLock {
+        buildJsonObject {
+            put("app", "pattaparty"); put("game", kind.id)
+            put("host", players.find { it.host }?.name)
+            put("open", !solo && players.any { it.host }); put("players", players.size); put("max", SEATS)
+        }
+    }
+
+    /** Returns the seated player, or null when the person still has to give a name or can't sit down. */
+    suspend fun hello(conn: Conn, token: String, name: String, secret: String?, face: Int, claim: Boolean?): Player? = lock.withLock {
         if (token.length < 8) return null
         var p = players.find { it.token == token && !it.pureBot }
+        // Only the app itself knows the secret, so it always gets the host's seat back.
+        if (p == null && secret == hostSecret) p = players.find { it.host }?.retake(token)
+        val isHost = secret == hostSecret && players.none { it.host }
         if (p == null) {
-            val clean = name.filter { !it.isISOControl() }.trim().take(14)
+            if (!isHost && (solo || players.none { it.host })) { conn.send(msg("noTable")); return null }
+            val clean = tidy(name)
             if (clean.isEmpty()) { conn.send(msg("needName")); return null }
-            if (players.size >= MAX_PLAYERS) { conn.send(msg("full")); return null }
-            val isHost = secret == hostSecret && players.none { it.host }
-            p = Player("p${nextId++}", token, unique(clean), isHost, false)
-            players += p
+            // A phone whose browser lost its seat, for example after the hotspot restarted with a new address.
+            val away = players.find { !it.pureBot && !it.host && it.conn == null && it.name.equals(clean, true) }
+            if (away != null && claim == null) { conn.send(msg("yours") { put("name", away.name) }); return null }
+            if (claim == true) p = away?.retake(token)
         }
-        p.conn?.takeIf { it !== conn }?.let { it.send(msg("replaced")); it.out.close() }
-        p.conn = conn
-        p.bot = false
+        if (p == null) {
+            val clean = tidy(name)
+            if (players.size >= SEATS) { conn.send(msg("full")); return null }
+            p = Player("p${nextId++}", token, unique(clean), isHost, false, face.coerceIn(0, FACES - 1))
+            players += p!!
+            if (isHost) onTable(p!!.name)
+        }
+        val seat = p!!
+        seat.conn?.takeIf { it !== conn }?.let { it.send(msg("replaced")); it.out.close() }
+        seat.conn = conn
+        seat.bot = false
+        seat.missed = 0
         broadcast(emptyList())
-        p
+        seat
     }
 
     suspend fun gone(p: Player, conn: Conn) = lock.withLock {
@@ -79,156 +121,183 @@ class Room(
 
     suspend fun handle(p: Player, m: JsonObject) = lock.withLock {
         if (p !in players) return@withLock
-        val r = round
-        val me = p.id
-        val error: String? = when (m.str("t")) {
-            "play" -> r?.play(me, m["card"]?.jsonPrimitive?.intOrNull ?: -1, m.str("suit")?.let { s -> Suit.entries.find { it.name == s } })
-            "draw" -> r?.draw(me)
-            "pass" -> r?.pass(me)
-            "call" -> r?.call(me)
-            "catch" -> r?.catch(me)
-            "leave" -> { if (!p.host) unseat(p, "left"); null }
-            "start" -> if (p.host) start() else "Only the host can start"
-            "lobby" -> { if (p.host && r?.winner != null) { round = null }; null }
-            "addBot" -> if (p.host && r == null) addBot() else null
+        p.missed = 0
+        val playing = match?.let { it.winner == null } ?: false
+        var error: String? = null
+        when (m.str("t")) {
+            "react" -> { react(p, m.int("e") ?: -1); return@withLock }
+            "me" -> {
+                m.str("name")?.let(::tidy)?.takeIf { it.isNotEmpty() && !it.equals(p.name, true) }?.let { p.name = unique(it) }
+                m.int("face")?.let { p.face = it.coerceIn(0, FACES - 1) }
+                if (p.host && !solo) onTable(p.name)
+            }
+            "here" -> {} // any tap brings an away player back
+            "leave" -> if (!p.host) unseat(p, "left")
+            "start" -> error = if (p.host) start() else "Only the host can start"
+            "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
+            "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
+            "solo" -> if (p.host && match == null) error = solo()
+            "close" -> if (p.host) { close(); return@withLock }
+            "lobby" -> if (p.host && !playing) { match = null; resetIfDone() }
+            "addBot" -> if (p.host && match == null) error = addBot()
             "remove" -> {
                 val target = players.find { it.id == m.str("id") }
                 if (p.host && target != null && !target.host) unseat(target, "removed")
-                null
             }
-            else -> null
+            else -> error = match?.act(p.id, m)
         }
         if (error != null) p.conn?.send(msg("toast") { put("text", error) }) else afterAction()
     }
 
     private fun afterAction() {
-        val r = round
-        val events = r?.takeEvents().orEmpty()
-        if (events.any { it.type == "win" }) {
-            val w = players.find { it.id == r!!.winner }
-            gained = r!!.pointsFor(r.winner!!)
-            w?.let { it.score += gained; it.wins++ }
+        val m = match
+        val events = m?.takeEvents().orEmpty()
+        if (events.any { it.str("type") == "win" }) {
+            gained = m!!.prize
+            players.find { it.id == m.winner }?.let {
+                it.score += gained; it.wins++
+                val target = rules.getValue(kind).int("target") ?: 0
+                if (target > 0 && it.score >= target) champion = it.id
+            }
         }
         broadcast(events)
     }
 
+    private fun choose(next: GameKind) {
+        if (next == kind) return
+        kind = next
+        match = null
+        champion = null
+        clearScores()
+    }
+
     private fun start(): String? {
-        if (round != null && round!!.winner == null) return null
+        if (match != null && match!!.winner == null) return null
         // Seats that a bot was only minding are freed between rounds.
-        if (round != null) players.removeAll { it.bot && !it.pureBot }
+        if (match != null) players.removeAll { it.bot && !it.pureBot }
         if (players.size < 2) return "You need at least 2 players. Add a bot to try it out"
-        round = Round(players.map { it.id }, rng, roundNumber++)
+        resetIfDone()
+        // With more people than places, whoever has waited longest plays, and people go before bots.
+        val picked = players.sortedWith(compareBy({ it.bot }, { it.played })).take(kind.max)
+        val order = players.filter { it in picked }
+        roundNumber++
+        for (p in order) { p.played = roundNumber; p.missed = 0 }
+        match = kind.start(order.map { it.id }, rng, roundNumber - 1, rules.getValue(kind))
         return null
     }
 
+    /** After somebody wins the match, everyone starts again from zero. */
+    private fun resetIfDone() {
+        if (champion == null) return
+        champion = null
+        clearScores()
+    }
+
+    private fun clearScores() {
+        roundNumber = 0
+        for (p in players) { p.score = 0; p.wins = 0; p.played = 0 }
+    }
+
+    private fun solo(): String? {
+        solo = true
+        onTable(null)
+        while (players.size < 4) addBot()
+        return start()
+    }
+
+    /** The host goes back to the home screen: everybody leaves and the table starts fresh. */
+    private fun close() {
+        for (p in players) p.conn?.let { it.send(msg(if (p.host) "home" else "closed")); if (!p.host) it.out.close() }
+        players.clear()
+        match = null; roundNumber = 0; champion = null; solo = false
+        onTable(null)
+        scheduleAuto()
+    }
+
+    private fun react(p: Player, e: Int) {
+        val now = System.currentTimeMillis()
+        if (e !in 0 until REACTIONS || now - p.lastReaction < 600) return
+        p.lastReaction = now
+        for (x in players) x.conn?.send(msg("react") { put("id", p.id); put("e", e) })
+    }
+
     private fun addBot(): String? {
-        if (players.size >= MAX_PLAYERS) return "The table is full"
+        if (players.size >= SEATS) return "The table is full"
         val name = listOf("Asha", "Kabir", "Mira", "Dev", "Tara", "Neel").first { n -> players.none { it.name == n } }
-        players += Player("p${nextId++}", "bot", name, false, true)
+        val face = (0 until FACES).filter { f -> players.none { it.face == f } }.random(rng)
+        players += Player("p${nextId++}", "bot", name, false, true, face)
         return null
     }
 
     private fun unseat(p: Player, why: String) {
         p.conn?.let { it.send(msg(why)); it.out.close() }
         p.conn = null
-        val playing = round?.let { it.winner == null && p.id in it.hands } ?: false
+        val playing = match?.let { it.winner == null && p.id in it.players } ?: false
         if (playing) p.bot = true else players -= p
     }
+
+    private fun tidy(name: String) = name.filter { !it.isISOControl() }.trim().take(14)
 
     private fun unique(name: String): String {
         if (players.none { it.name.equals(name, true) }) return name
         return (2..99).map { "$name $it" }.first { n -> players.none { it.name.equals(n, true) } }
     }
 
-    private fun broadcast(events: List<Event>) {
-        for (p in players) p.conn?.send(view(p, events))
+    private fun broadcast(events: List<JsonObject>) {
         scheduleAuto()
+        for (p in players) p.conn?.send(view(p, events))
     }
 
-    /** Moves for bots, and for people whose phone dropped off, so the table never gets stuck. */
+    /** Moves for bots, for people whose phone dropped off and for anyone out of time, so the table never gets stuck. */
     private fun scheduleAuto() {
-        val r = round
-        val p = r?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
-        val key = if (p == null || (!p.bot && p.connected)) "" else "$roundNumber/${r.actions}/${p.id}/${p.bot}"
+        val m = match
+        val p = m?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
+        val limit = rules.getValue(kind).int("timer") ?: 0
+        val key = if (p == null || (!p.bot && p.connected && limit == 0)) "" else "$roundNumber/${m.actions}/${p.id}/${p.bot}/${p.connected}/${p.here}"
         if (key == autoKey) return
         autoKey = key
         autoJob?.cancel()
+        deadline = 0
         if (key.isEmpty()) return
-        val pause = if (!p!!.bot) awayDelay else botDelay.random() + if (r!!.exposed != null) 900 else 0
+        val late = !p!!.bot && p.connected
+        if (late && p.here) deadline = System.currentTimeMillis() + limit * 1000L
+        val pause = if (p.missed >= 2) AWAY_TURN else if (late) limit * 1000L + 500 else if (!p.bot) awayDelay else m!!.botPause().random()
         autoJob = scope.launch {
             delay(pause)
             lock.withLock {
-                if (autoKey != key || round !== r) return@withLock
+                if (autoKey != key || match !== m) return@withLock
                 autoKey = "" // this job is done; let the next broadcast schedule a new one
                 autoJob = null
-                autoMove(r!!, p)
+                if (!p.bot) p.missed++
+                if (late) m!!.timeUp(p.id) else m!!.autoMove(p.id, rules.getValue(kind).int("level") ?: 1, !p.bot, rng)
                 afterAction()
             }
         }
     }
 
-    private fun autoMove(r: Round, p: Player) {
-        if (p.bot && r.exposed != null && r.exposed != p.id && rng.nextInt(100) < 50) r.catch(p.id)
-        val choice = Bot.choose(r, p.id)
-        if (choice == null) {
-            if (r.drawn != null) r.pass(p.id) else r.draw(p.id)
-            return
-        }
-        if (r.canCall(p.id) && (!p.bot || rng.nextInt(100) < 80)) r.call(p.id)
-        r.play(p.id, choice.first.id, choice.second)
-    }
-
-    private fun view(me: Player, events: List<Event>) = buildJsonObject {
-        val r = round
-        val over = r?.winner != null
-        put("t", "state")
-        put("phase", if (r == null) "lobby" else if (over) "over" else "playing")
-        put("you", me.id)
-        put("host", me.host)
-        put("round", roundNumber)
-        put("max", MAX_PLAYERS)
+    private fun view(me: Player, events: List<JsonObject>) = buildJsonObject {
+        val m = match
+        val over = m?.winner != null
+        put("t", "state"); put("game", kind.id)
+        put("phase", if (m == null) "lobby" else if (over) "over" else "playing")
+        put("you", me.id); put("host", me.host); put("round", roundNumber)
+        put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion)
+        put("rules", rules.getValue(kind))
         putJsonArray("urls") { urls.forEach { add(it) } }
         putJsonArray("players") {
             for (p in players) addJsonObject {
-                put("id", p.id); put("name", p.name); put("bot", p.bot); put("host", p.host)
-                put("on", p.connected); put("score", p.score); put("wins", p.wins)
-                val hand = r?.hands?.get(p.id)
-                put("in", hand != null)
-                if (r != null && hand != null) {
-                    put("count", hand.size)
-                    put("called", p.id in r.called && hand.size == 1)
-                    put("exposed", r.exposed == p.id)
-                    if (over) putJsonArray("cards") { hand.forEach { add(json(it)) } }
-                }
+                put("id", p.id); put("name", p.name); put("bot", p.bot); put("host", p.host); put("face", p.face)
+                put("on", p.here); put("score", p.score); put("wins", p.wins)
+                put("in", m != null && p.id in m.players)
+                m?.seat(this, p.id)
             }
         }
-        if (r != null) {
-            putJsonArray("order") { r.players.forEach { add(it) } }
-            put("top", json(r.top)); put("suit", r.suit.name); put("dir", r.direction)
-            put("turn", r.current); put("pile", r.pile.size)
-            put("winner", r.winner); put("gained", if (over) gained else 0)
-            r.hands[me.id]?.let { hand ->
-                putJsonArray("hand") {
-                    for (c in hand) add(json(c, r.playable(me.id, c)))
-                }
-                put("canPass", !over && r.current == me.id && r.drawn != null)
-                put("canDraw", !over && r.current == me.id && r.drawn == null)
-                put("canCall", r.canCall(me.id))
-            }
+        if (m != null) {
+            putJsonArray("order") { m.players.forEach { add(it) } }
+            put("turn", m.current); put("winner", m.winner); put("gained", if (over) gained else 0)
+            if (deadline > 0) put("left", (deadline - System.currentTimeMillis()).coerceAtLeast(0))
+            m.view(this, me.id)
         }
-        putJsonArray("events") {
-            for (e in events) addJsonObject {
-                put("type", e.type); put("player", e.player); put("count", e.count); put("by", e.by)
-                e.card?.let { put("card", json(it)) }
-            }
-        }
-    }
-
-    private fun json(c: Card, ok: Boolean? = null) = buildJsonObject {
-        put("id", c.id); put("s", c.suit?.name ?: "W"); put("k", c.kind)
-        if (ok != null) put("ok", ok)
+        putJsonArray("events") { events.forEach { add(it) } }
     }
 }
-
-fun msg(type: String, more: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject { put("t", type); more() }
-fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

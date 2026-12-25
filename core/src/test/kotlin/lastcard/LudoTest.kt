@@ -1,0 +1,68 @@
+package lastcard
+
+import kotlin.random.Random
+import kotlin.test.*
+
+class LudoTest {
+    @Test fun thousandsOfGamesFinish() {
+        for (seed in 0 until 2000) {
+            val rng = Random(seed)
+            val g = Ludo((1..(2 + seed % 3)).map { "p$it" }, rng, seed, listOf(1, 2, 4)[seed / 3 % 3])
+            var turns = 0
+            while (g.winner == null) {
+                val p = g.current
+                assertNull(if (g.choosing) g.move(p, LudoBot.choose(g, p, seed % 3)) else g.roll(p))
+                assertTrue(g.places.values.all { t -> t.all { it in -1..Ludo.HOME } })
+                assertTrue(++turns < 20000, "seed $seed never ends")
+            }
+            assertEquals(g.goal, g.places.getValue(g.winner!!).count { it == Ludo.HOME })
+        }
+    }
+
+    private fun game(n: Int = 2) = Ludo((1..n).map { "p$it" }, Random(1))
+
+    @Test fun needsASixToComeOut() {
+        val g = game()
+        g.roll("p1", 5); assertEquals("p2", g.current)
+        g.roll("p2", 6) // every token is in the yard, so the choice is made for the player
+        assertEquals(0, g.places.getValue("p2")[0]); assertEquals("p2", g.current)
+    }
+
+    @Test fun threeSixesLoseTheTurn() {
+        val g = game()
+        g.roll("p1", 6); g.roll("p1", 6); if (g.choosing) g.move("p1", 0)
+        val before = g.places.getValue("p1").toList()
+        g.roll("p1", 6)
+        assertEquals("p2", g.current); assertEquals(before, g.places.getValue("p1").toList())
+    }
+
+    @Test fun landingOnARivalSendsItBackAndRollsAgain() {
+        val g = game()
+        g.places.getValue("p1")[0] = 20
+        g.places.getValue("p2")[0] = (g.square("p1", 23)!! - 26).mod(52)
+        assertEquals(g.square("p1", 23), g.square("p2", g.places.getValue("p2")[0]))
+        g.roll("p1", 3)
+        assertEquals(-1, g.places.getValue("p2")[0]); assertEquals("p1", g.current)
+    }
+
+    @Test fun starsAreSafe() {
+        val g = game()
+        g.places.getValue("p1")[0] = 20
+        g.places.getValue("p2")[0] = (g.square("p1", 21)!! - 26).mod(52)
+        g.roll("p1", 1)
+        assertTrue(g.places.getValue("p2")[0] >= 0); assertEquals("p2", g.current)
+    }
+
+    @Test fun homeNeedsTheExactNumber() {
+        val g = game()
+        g.places.getValue("p1")[0] = 54
+        g.roll("p1", 3); assertEquals(54, g.places.getValue("p1")[0]); assertEquals("p2", g.current)
+        g.roll("p2", 1)
+        g.roll("p1", 2); assertEquals(Ludo.HOME, g.places.getValue("p1")[0]); assertEquals("p1", g.current, "coming home rolls again")
+    }
+
+    @Test fun movesOutOfTurnAreRefused() {
+        val g = game()
+        assertNotNull(g.roll("p2")); assertNotNull(g.move("p1", 0))
+    }
+}

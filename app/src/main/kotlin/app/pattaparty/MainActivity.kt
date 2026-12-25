@@ -1,0 +1,163 @@
+package app.pattaparty
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.webkit.*
+import android.window.OnBackInvokedDispatcher
+import lastcard.localAddresses
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/** Shows the game page: this phone's own table, or a friend's. Friends without the app see the same page in a browser. */
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var nearby: Nearby
+    private var home: Uri? = null
+    /** The friend's table on screen, or null at our own. */
+    private var visiting: Uri? = null
+    private val bridge = Bridge()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        nearby = Nearby(this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        web = WebView(this).apply {
+            setBackgroundColor(getColor(R.color.ink))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.textZoom = 100
+            settings.mediaPlaybackRequiresUserGesture = false
+            webViewClient = Pages()
+        }
+        setContentView(web)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            web.setOnApplyWindowInsetsListener { v, insets ->
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                (v.layoutParams as ViewGroup.MarginLayoutParams).setMargins(i.left, i.top, i.right, i.bottom)
+                v.requestLayout()
+                WindowInsets.CONSUMED
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
+        }
+        showHome()
+    }
+
+    private fun showHome() {
+        visiting = null
+        web.addJavascriptInterface(bridge, "App")
+        thread {
+            val url = Table.open(this).hostUrl
+            runOnUiThread { if (!isDestroyed) { home = Uri.parse(url); web.loadUrl(url) } }
+        }
+    }
+
+    private fun visit(url: String, name: String, face: Int) {
+        val to = Uri.parse(url)
+        if (to.scheme != "http" || to.host.isNullOrEmpty()) return
+        nearby.stop()
+        visiting = to
+        // A page served by another phone gets no access to this one.
+        web.removeJavascriptInterface("App")
+        web.loadUrl("http://${to.host}:${if (to.port > 0) to.port else 8080}/#app=1&name=${Uri.encode(name)}&face=$face")
+    }
+
+    @SuppressLint("GestureBackNavigation") // newer versions use the callback registered in onCreate
+    @Deprecated("Android 12 and older")
+    override fun onBackPressed() = back()
+
+    private fun back() {
+        web.evaluateJavascript("window.onBack ? onBack() : 'ask'") { answer ->
+            if (isFinishing) return@evaluateJavascript
+            when (answer?.trim('"')) {
+                "done" -> Unit
+                "exit" -> finish()
+                else -> ask()
+            }
+        }
+    }
+
+    private fun ask() {
+        val guest = visiting != null
+        AlertDialog.Builder(this)
+            .setTitle(if (guest) R.string.leave_title else R.string.close_title)
+            .setMessage(if (guest) R.string.leave_text else R.string.close_text)
+            .setPositiveButton(if (guest) R.string.leave_yes else R.string.close_yes) { _, _ -> if (guest) showHome() else finish() }
+            .setNegativeButton(R.string.keep_playing, null)
+            .show()
+    }
+
+    override fun onDestroy() {
+        nearby.stop()
+        if (isFinishing) {
+            stopService(Intent(this, HostService::class.java))
+            thread { Table.shut() }
+        }
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private inner class Pages : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.url.scheme == "app") { showHome(); return true }
+            // Only the table on screen may load here.
+            return request.url.host != (visiting ?: home)?.host
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame || visiting == null) return
+            showHome()
+            if (!isFinishing) AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.no_table_title).setMessage(R.string.no_table_text)
+                .setPositiveButton(android.R.string.ok, null).show()
+        }
+
+        /** Low memory can end the page while the app is in the background. The table itself keeps running. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recreate()
+            return true
+        }
+    }
+
+    /** What our own page may ask of the phone. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun hotspot() = runOnUiThread {
+            val tether = Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.TetherSettings"))
+            runCatching { startActivity(tether) }
+                .recoverCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                .recoverCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+
+        @JavascriptInterface
+        fun find() = nearby.find(localAddresses().toSet()) { list ->
+            runOnUiThread { if (!isDestroyed) web.evaluateJavascript("onTables(JSON.parse(${JSONObject.quote(list)}))", null) }
+        }
+
+        @JavascriptInterface
+        fun stopFind() = nearby.stop()
+
+        @JavascriptInterface
+        fun join(url: String, name: String, face: Int) = runOnUiThread { visit(url, name, face) }
+
+        @JavascriptInterface
+        fun privacy() = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_url)))) } }
+    }
+}

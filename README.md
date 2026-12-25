@@ -1,38 +1,51 @@
-# Last Card
+# Patta Party
 
-A colour-matching card game for 2 to 6 people in the same room. One Android phone hosts the table; everyone else scans a QR code and plays in their browser, on Android or iPhone. No internet or accounts needed.
+Party games for people in the same room. One Android phone hosts the table; everyone else scans a QR code and plays in their browser, on Android or iPhone, or joins from the app. No internet or accounts needed.
+
+| Game | Players |
+| --- | --- |
+| **Last Card**, a colour-matching card game with optional house rules | 2 to 6 |
+| **Ludo**, quick or full length | 2 to 4, others watch and play next |
 
 ## Play
 
-1. Install the app on the host's phone and open it.
+1. Install the app on the host's phone, open it and pick a game.
 2. Turn on that phone's hotspot, or put everyone on the same Wi-Fi.
 3. Friends scan the QR code. If the page won't open, they should turn off mobile data.
-4. Tap **Deal**. Add bots to fill empty seats or to try it alone.
+4. The host starts the game. Add bots to fill seats, or pick **Practice with bots** to play alone.
 
-The game ends when the host closes the app. A player who loses connection keeps their seat, and a bot moves for them until they return.
+The game ends when the host closes the table. A player who loses connection keeps their seat, and a bot moves for them until they return.
 
 ## How it's built
 
 | Part | What it does |
 | --- | --- |
-| `core/.../Round.kt` | The rules and the bot. No networking or timers. |
-| `core/.../Room.kt` | Seats, scores, turns for bots and people who dropped off, and what each player may see. |
-| `core/.../GameServer.kt` | Ktor server: the page, the QR code and the live connection. |
-| `core/src/main/resources/web/index.html` | The whole game screen, used by the host and by friends. |
-| `app/` | Android shell: a WebView plus a service that keeps the table open. |
+| `core/.../Round.kt`, `Ludo.kt` | The rules and bots of each game. No networking or timers. |
+| `core/.../Games.kt` | Connects each game to the table. |
+| `core/.../Room.kt` | The table: seats, scores, timers, and what each player may see. Knows nothing about any one game. |
+| `core/.../GameServer.kt` | Ktor server: the page, the QR code and the live connection (WebSocket). |
+| `core/src/main/resources/web/` | The screens. `app.js` is shared, `cards.js` and `ludo.js` draw the games. |
+| `app/` | Android app: a WebView, finding tables nearby, and a service that keeps the table open. |
 
-The host's phone deals the cards and checks every move, so a browser never receives another player's hand during a round.
+The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round.
+
+### Adding a game
+
+1. Write the rules as a plain class, like `Ludo.kt`, with tests.
+2. Add a `Match` and a `GameKind` for it in `Games.kt`.
+3. Draw it in a new script that adds itself to `GAMES`, like `ludo.js`, and list the script in `index.html` and `GameServer.kt`.
 
 ## Build
 
-Needs JDK 17+ and the Android SDK (platform 35).
+Needs JDK 17+ and the Android SDK (platform 36).
 
 ```
 ./gradlew :core:test             # rules tests
 ./gradlew :core:dev              # run the game on a computer, open the printed HOST address
-./gradlew :app:assembleRelease   # APK in app/build/outputs/apk/release
+./gradlew :app:assembleRelease   # APK
+./gradlew :app:bundleRelease     # Play Store bundle
 ```
 
 To sign with your own key, create `signing.properties` (git-ignored) with `storeFile`, `password` and `alias`, or pass its path with `-PsigningFile=`. Otherwise the debug key is used.
 
-The font is [Baloo 2](https://github.com/EkType/Baloo2), under the SIL Open Font License.
+[Privacy policy](PRIVACY.md). The font is [Baloo 2](https://github.com/EkType/Baloo2), under the SIL Open Font License.

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Patta Party</string>
+    <string name="privacy_url" translatable="false">https://github.com/rollychop/hotspot-card-game/blob/main/PRIVACY.md</string>
+    <string name="channel">Open table</string>
+    <string name="table_open">Your table is open</string>
+    <string name="table_open_more">Friends can play while this is running</string>
+    <string name="close_title">Close the table?</string>
+    <string name="close_text">The game ends for everyone.</string>
+    <string name="close_yes">Close it</string>
+    <string name="leave_title">Leave the table?</string>
+    <string name="leave_text">You can join again while your friend\'s game is open.</string>
+    <string name="leave_yes">Leave</string>
+    <string name="keep_playing">Keep playing</string>
+    <string name="no_table_title">Can\'t reach that table</string>
+    <string name="no_table_text">Check that you are on your friend\'s hotspot or the same Wi-Fi, and that their game is open.</string>
+</resources>
