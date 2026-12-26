@@ -111,7 +111,7 @@ function ludoChips() {
       const p = at[v], c = el("div","corner" + v + " lchip"); box.append(c); if (!p) { c.classList.add("none"); continue; }
       const on = S.turn === p.id && S.phase === "playing", mine = on && myTurn(), k = LCOL[p.slot];
       c.dataset.id = p.id; c.dataset.k = k; c.style.setProperty("--pc", C(k)); c.style.setProperty("--pd", TONE[k][2]); c.classList.toggle("turn", on);
-      const w = el("div","who"); w.append(el("div","name", who(p.id)), el("small","", !p.on ? "Away" : mine ? (S.choosing ? "Pick a token" : "Tap to roll") : on ? (S.choosing ? "Choosing" : "Rolling") : `${p.places.filter(x => x === 56).length} of ${S.goal} home`));
+      const w = el("div","who"); w.append(el("div","name", who(p.id)), el("small","", !p.on ? awayText(p) : mine ? (S.choosing ? "Pick a token" : "Tap to roll") : on ? (S.choosing ? "Choosing" : "Rolling") : `${p.places.filter(x => x === 56).length} of ${S.goal} home`));
       if (on) c.append(die, w); else c.append(avatar(p), w);
     }
   }

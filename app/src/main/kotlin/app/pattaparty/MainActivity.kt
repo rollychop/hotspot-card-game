@@ -107,6 +107,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         nearby.stop()
+        nearby.use(null)
         if (isFinishing) {
             stopService(Intent(this, HostService::class.java))
             thread { Table.shut() }

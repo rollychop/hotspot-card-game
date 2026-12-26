@@ -31,7 +31,7 @@ function narrate(ev) {
     if (e.type === "shuffle") t += (t ? ", " : "") + "pile reshuffled";
     if (e.type === "swap") { const o = isYou(e.by); t = you || o ? `You and ${you ? P(e.by).name : w} swapped hands` : `${w} and ${P(e.by).name} swapped hands`; if (you || o) shout("Swap!"); }
     if (e.type === "rotate") { t += ", every hand moves along"; shout("Pass it on!"); }
-    if (e.type === "deal") t = isYou(S.turn) ? "Cards are dealt, you start" : `Cards are dealt, ${P(S.turn).name} starts`;
+    if (e.type === "deal") t = "Cards are dealt";
     if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); if (feels(e.player)) buzz([60,60,60,60,200]); }
   }
   if (t) say(t);
@@ -51,7 +51,7 @@ function renderGame() {
     const p = P(id); if (!p.in) continue;
     const o = el("div","opp" + (S.turn === id && S.phase === "playing" ? " turn" : "")); o.dataset.id = id;
     const a = avatar(p); a.append(el("div","count" + (p.count === 1 ? " one" : ""), p.count)); o.append(a, el("div","name",p.name));
-    if (!p.on) o.append(el("small","","Away"));
+    if (!p.on) o.append(el("small","",awayText(p)));
     if (p.called) o.append(el("div","flag","Last card!"));
     box.append(o);
   }

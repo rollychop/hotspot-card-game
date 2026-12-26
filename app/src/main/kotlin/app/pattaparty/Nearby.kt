@@ -2,9 +2,12 @@ package app.pattaparty
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.NetworkCapabilities.TRANSPORT_ETHERNET
 import android.net.NetworkCapabilities.TRANSPORT_WIFI
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -29,6 +32,7 @@ class Nearby(context: Context) {
     private val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private var announced: NsdManager.RegistrationListener? = null
     @Volatile private var search: Search? = null
+    private var watch: ConnectivityManager.NetworkCallback? = null
 
     fun announce(host: String, port: Int) {
         hide()
@@ -54,7 +58,19 @@ class Nearby(context: Context) {
 
     /** Uses the network that [host] is on, even when the phone would rather use mobile data. Null goes back to normal. */
     fun use(host: String?) {
+        watch?.let { runCatching { links.unregisterNetworkCallback(it) } }
+        watch = null
         runCatching { links.bindProcessToNetwork(host?.let(::networkFor)) }
+        if (host == null) return
+        // Wi-Fi that drops and comes back is a new network to Android. Without moving over, the game could never reconnect.
+        watch = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) {
+                runCatching { networkFor(host)?.let { if (it != links.boundNetworkForProcess) links.bindProcessToNetwork(it) } }
+            }
+        }.also { w ->
+            val wifi = NetworkRequest.Builder().addTransportType(TRANSPORT_WIFI).removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            runCatching { links.registerNetworkCallback(wifi, w) }
+        }
     }
 
     @Suppress("DEPRECATION") // the replacement only reports changes, and this needs the state right now

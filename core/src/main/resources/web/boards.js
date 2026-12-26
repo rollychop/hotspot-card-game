@@ -24,7 +24,7 @@ function boardGame(id, g) {
         const p = at[v], c = el("div","corner" + v + " lchip"); row.append(c); if (!p) { c.classList.add("none"); continue; }
         const on = S.turn === p.id && S.phase === "playing", c4 = k(p.id);
         c.dataset.id = p.id; c.dataset.k = c4; c.style.setProperty("--pc", C(c4)); c.style.setProperty("--pd", TONE[c4][2]); c.classList.toggle("turn", on);
-        const w = el("div","who"); w.append(el("div","name", who(p.id)), el("small","", !p.on ? "Away" : on ? g.doing(myTurn(), p) : g.idle(p)));
+        const w = el("div","who"); w.append(el("div","name", who(p.id)), el("small","", !p.on ? awayText(p) : on ? g.doing(myTurn(), p) : g.idle(p)));
         if (on && dice) c.append(die, w); else { const a = avatar(p); if (g.badge) { a.append(el("i","shape")); a.lastChild.innerHTML = shape(c4); a.lastChild.style.color = TONE[c4][2]; } c.append(a, w); }
       }
     }
