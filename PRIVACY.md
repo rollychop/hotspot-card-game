@@ -28,10 +28,20 @@ Friends who play in a browser send us nothing. The reports are only about the ph
 
 Google processes this data for us, sent over an encrypted connection. Crash reports are kept for 90 days and then removed. Data tied to a phone's random ID in Analytics is kept for at most 14 months. Totals without IDs may stay longer. See [Privacy and security in Firebase](https://firebase.google.com/support/privacy).
 
+## Looking for updates
+
+The app looks for a newer version when you open it, twice a day at most, and when you ask it to. It never downloads one until you say so.
+
+- **The app from GitHub** asks github.com for the newest release. As with any website, GitHub sees your internet address. The app sends nothing else about you or your phone.
+- **The app from Google Play** asks the Google Play app already on your phone.
+
+Without internet the games work the same.
+
 ## Permissions
 
 - **Network and Wi-Fi:** to host a table, find tables nearby and join them.
 - **Foreground service and wake lock:** to keep a table open while friends are playing, even if the host's screen turns off.
+- **Install apps**, only in the app from GitHub: to install an update you chose to download. Android asks you each time.
 - **Vibration:** so you feel your taps, rolls and turns. You can switch it off in Settings.
 
 ## Deleting your data

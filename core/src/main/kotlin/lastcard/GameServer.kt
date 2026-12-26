@@ -24,6 +24,7 @@ class GameServer(
     preferredPort: Int = 8080,
     private val appName: String = "Patta Party",
     onTable: (String?) -> Unit = {},
+    onNow: (TableNow?) -> Unit = {},
     addresses: () -> List<String> = ::localAddresses,
     private val onError: (Exception) -> Unit = {},
 ) {
@@ -31,7 +32,7 @@ class GameServer(
     val hostSecret: String = UUID.randomUUID().toString()
     val hostUrl = "http://127.0.0.1:$port/?host=$hostSecret"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } }, onTable = onTable)
+    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } }, onTable = onTable, onNow = onNow)
 
     private val server = embeddedServer(CIO, port = port, host = "0.0.0.0") {
         install(WebSockets) {

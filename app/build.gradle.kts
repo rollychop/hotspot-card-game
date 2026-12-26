@@ -57,6 +57,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-analytics")
+    implementation("com.google.firebase:firebase-messaging")
     "directImplementation"("androidx.core:core:1.16.0") // FileProvider, to hand the APK to Android's installer
     "playImplementation"("com.google.android.play:app-update:2.1.0")
     testImplementation(kotlin("test-junit"))

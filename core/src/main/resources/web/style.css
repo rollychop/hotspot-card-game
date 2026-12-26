@@ -126,7 +126,7 @@ input::placeholder{color:var(--dim)}
 @keyframes fade{from{opacity:0}}
 .sheet{background:var(--ink2);width:100%;max-width:480px;max-height:92%;overflow-y:auto;border-radius:26px 26px 0 0;padding:22px 18px calc(20px + env(safe-area-inset-bottom));display:grid;gap:14px;animation:up .25s cubic-bezier(.2,.8,.3,1)}
 @keyframes up{from{transform:translateY(60px)}}
-.sheet h2{font-size:25px;text-align:center}
+.sheet h2{font-size:25px;text-align:center}.sheet h3{font-size:15px;color:var(--dim);margin:6px 0 -6px}.toggle:disabled{opacity:.45}
 .sheet p,.sheet li{color:#ded5ea;font-weight:500}
 .sheet ul{padding-left:20px;display:grid;gap:7px}
 .pick{display:grid;grid-template-columns:1fr 1fr;gap:12px}
