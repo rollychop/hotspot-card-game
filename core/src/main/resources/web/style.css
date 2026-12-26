@@ -158,7 +158,7 @@ input::placeholder{color:var(--dim)}
 .tile .art .card:nth-child(1){transform:rotate(-20deg)}.tile .art .card:nth-child(3){transform:rotate(20deg)}
 .tile h2{font-size:30px}.tile p{color:#fff6e4cc;font-weight:500;margin-top:4px;line-height:1.25}
 .chip{display:flex;align-items:center;gap:8px;background:var(--ink2);border-radius:24px;min-height:46px;padding:0 16px 0 10px;flex:none}
-.chip .face{font-size:24px;line-height:1}.chip .name{padding-top:3px;max-width:9em}
+.chip .face{font-size:24px;line-height:1;width:auto;flex:none;background:none;overflow:visible}.chip .name{padding-top:3px;max-width:9em}
 .wide{width:100%;min-height:56px;font-size:17px}
 .links,.pair{display:flex;justify-content:center;gap:18px}
 .links .link,.foot .link{color:var(--dim)}
@@ -191,27 +191,72 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .conf{position:fixed;top:0;width:16px;height:16px;z-index:45;pointer-events:none}.conf svg{display:block}
 
 /* ludo */
-#ludo{align-items:stretch;justify-content:center;padding:0 10px 10px}
-#boardbox{align-self:center;width:min(100%,calc(100vh - 330px),600px);aspect-ratio:1;margin:8px 0}
+#ludo{align-items:center;justify-content:center;padding:0 10px 10px;gap:8px}
+#boardbox{width:min(100%,calc((100vh - 270px)*1.03),620px);aspect-ratio:16.9/16.35}
 #board{width:100%;height:100%;display:block;overflow:visible}
-.tok{transition:transform .15s ease-out}
-.halo{fill:none}
-.tok.can{cursor:pointer}.tok.can .halo{fill:var(--cream);animation:halo .7s infinite alternate}
-@keyframes halo{from{opacity:.9}to{opacity:.25}}
-.corners{display:flex;justify-content:space-between;gap:12px;width:100%;max-width:600px;margin:0 auto}
-.lchip{display:flex;align-items:center;gap:9px;min-height:54px;min-width:0;padding:4px 14px 4px 5px;border-radius:29px;line-height:1.15}
-.lchip>div:last-child{min-width:0}.lchip small{color:var(--dim);font-size:13px;display:block}
-.lchip .av{border:3.5px solid var(--pc)}
-.lchip.turn{background:var(--ink3)}
-.corner2,.corner3{flex-direction:row-reverse;text-align:right;padding:4px 5px 4px 14px}
-#lact{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:92px;padding:8px 8px 0;width:100%;max-width:600px;margin:0 auto}
-#lstatus{font-size:23px;font-weight:800;line-height:1.1}#lstatus small{display:block;font-size:15px;font-weight:600;color:var(--dim);margin-top:2px}
-#die{flex:none;width:78px;height:78px;border-radius:20px;background:var(--cream);color:var(--ink);padding:5px;box-shadow:0 0 0 5px var(--dc,var(--ink3));transition:box-shadow .2s}
-#die svg{display:block;width:100%;height:100%;fill:currentColor}
-#die.go{animation:nudge 1.2s infinite}#die:disabled{cursor:default}
-.watch{grid-column:1/-1;color:var(--dim);font-size:15px;text-align:center}
+.tok .halo{fill:none}
+.tok.can{cursor:pointer}.tok.can .halo{fill:#fff;stroke:var(--ink);stroke-width:.07;animation:halo .6s infinite alternate}
+.tok.can .bob{animation:bob .6s infinite alternate ease-in-out}
+@keyframes halo{from{opacity:1}to{opacity:.45}}
+@keyframes bob{to{transform:translateY(-.24px)}}
+.yard.empty{opacity:.4}.yard .glow{opacity:0}.yard.on .glow{animation:glow .8s infinite alternate ease-in-out}
+@keyframes glow{from{opacity:.05}to{opacity:.6}}
+.corners{display:flex;justify-content:space-between;gap:10px;width:100%;max-width:620px}
+.lchip{display:flex;align-items:center;gap:10px;height:76px;min-width:0;flex:1 1 0;padding:0 12px;border-radius:22px;line-height:1.15;transition:flex-grow .25s}
+.lchip.none{visibility:hidden}
+.lchip .who{min-width:0;flex:1}.lchip small{color:var(--dim);font-size:13.5px;display:block;white-space:nowrap;margin-top:1px}
+.lchip .av{background:var(--pc);box-shadow:inset 0 3px 0 #ffffff40,0 4px 0 var(--pd)}
+.lchip.turn{flex-grow:1.45;background:var(--pc);box-shadow:inset 0 2px 0 #ffffff50,0 6px 0 var(--pd);padding:0 10px}
+.lchip.turn .name{font-size:19px;font-weight:800}.lchip.turn small{color:inherit;font-size:14.5px;font-weight:700}
+.lchip.turn[data-k=Y]{color:#3a2600}
+.corner2,.corner3{flex-direction:row-reverse;text-align:right}
+#lact{width:100%;text-align:center;min-height:40px;padding-top:8px}
+#lstatus{font-size:20px;font-weight:800;line-height:1.2;text-wrap:balance}
+#die{flex:none;width:64px;height:64px;padding:0;display:grid;place-items:center;border-radius:18px;background:#0000002e;perspective:340px}
+#die:disabled{cursor:default}
+.tilt,.cube{width:40px;height:40px;transform-style:preserve-3d}
+.tilt{transform:rotateX(-22deg) rotateY(24deg)}
+.cube{position:relative;transition:transform .62s cubic-bezier(.2,.7,.3,1)}
+.side{position:absolute;inset:0;border-radius:7px;background:#fff6e4;box-shadow:inset 0 0 5px #a8977a;color:var(--ink)}
+.side svg{display:block;width:100%;height:100%;fill:currentColor}
+.s1{transform:translateZ(20px)}.s6{transform:rotateY(180deg) translateZ(20px)}
+.s3{transform:rotateY(90deg) translateZ(20px)}.s4{transform:rotateY(-90deg) translateZ(20px)}
+.s2{transform:rotateX(90deg) translateZ(20px)}.s5{transform:rotateX(-90deg) translateZ(20px)}
+.s1 circle{fill:var(--R)}
+#die.go{background:#fff6e4;box-shadow:0 4px 0 #0005}#die.go .tilt{animation:ready .9s infinite alternate ease-in-out}
+#die.go .side{background:#fff}
+@keyframes ready{from{transform:rotateX(-22deg) rotateY(24deg)}to{transform:translateY(-4px) rotateX(-30deg) rotateY(42deg)}}
+#ludo:not([hidden])~#say{display:none}
 .scroll header{order:-2}
-#ludo:not([hidden])~#say{top:46px}
+
+/* depth: every raised thing is lit from above and has a visible front edge */
+#game{background:radial-gradient(120% 70% at 50% 42%,var(--table) 0,var(--ink) 78%)}
+.card{box-shadow:0 .2em 0 #cbbd9f,0 .42em .5em #0006}
+.card .face::before{content:"";position:absolute;inset:0;background:linear-gradient(165deg,#ffffff38 0,#fff0 45%,#0000 60%,#0000002b);pointer-events:none}
+#hand .card{box-shadow:0 .18em 0 #cbbd9f,-.1em .2em .5em #0007}
+#felt{background:radial-gradient(circle at 50% 28%,#ffffff24,#fff0 62%),var(--table);box-shadow:inset 0 3px 0 #ffffff30,0 15px 0 color-mix(in srgb,var(--table),#000 45%),0 26px 26px #0007}
+#pile::before{transform:translate(0,.62em);box-shadow:0 .5em .7em #0007;background:repeating-linear-gradient(#efe3c9 0 2px,#bfae8b 2px 4px)}
+#pile{padding-bottom:0}
+.opp .av,.seat .av,.row .av,.person .av{box-shadow:inset 0 3px 0 #ffffff26,0 4px 0 #15101c}
+.soft{box-shadow:inset 0 2px 0 #ffffff1c,0 4px 0 #1a1423}.soft:active{transform:translateY(4px);box-shadow:none}
+.tile{box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #0f2147}.tile.ludo{box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #0a2c22}
+.tile:active{transform:translateY(6px);box-shadow:inset 0 3px 0 #ffffff2e,0 2px 0 #0006}
+.tiles{gap:22px;margin-bottom:8px}
+.invite{box-shadow:0 7px 0 #b8a88a}.seat:not(.empty),.rulesrow{box-shadow:inset 0 2px 0 #ffffff14,0 5px 0 #15101c}
+.tile .art>svg{width:128px;height:122px;margin:-4px 0 0 -2px;transform:none}
+
+/* ways to play, pass and play */
+.mode{display:flex;align-items:center;gap:16px;text-align:left;background:var(--ink3);border-radius:18px;min-height:72px;padding:6px 18px;box-shadow:inset 0 2px 0 #ffffff1c,0 5px 0 #1a1423}
+.mode:active{transform:translateY(5px);box-shadow:none}
+.mode svg{flex:none;width:34px;height:34px;color:var(--Y)}
+.mode b{display:block;font-size:19px;line-height:1.2}.mode small{display:block;color:var(--dim);font-size:14.5px;font-weight:500;line-height:1.25}
+.people{display:grid;gap:12px}.person{display:flex;align-items:center;gap:12px}
+.person .av{background:var(--pc,var(--ink3));padding:0;width:50px;height:50px}
+.person input{flex:1;min-width:0;text-align:left;height:50px}
+.count3 button{min-height:52px;font-size:17px}
+#hand.shut .card .face{background:var(--ink)}#hand.shut .card .face>*{visibility:hidden}#hand.shut .card{filter:none!important}
+.sheet>.av{margin:0 auto;width:76px;height:76px;font-size:46px}
+.watch{grid-column:1/-1;color:var(--dim);font-size:15px;text-align:center}
 @media (orientation:landscape) and (max-height:560px){
 .bar{height:40px}
 #cards{display:grid;grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr)}
@@ -226,8 +271,9 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 #toast{bottom:140px}
 .fan{display:none}
 .tiles{grid-template-columns:1fr 1fr!important}
-#ludo{display:grid;grid-template:1fr 1fr/minmax(0,1fr) auto minmax(0,1fr);gap:0 14px}
-#boardbox{grid-area:1/2/3/3;height:calc(100vh - 52px);aspect-ratio:1;width:auto!important}
+#ludo{display:grid;grid-template:1fr 1fr/minmax(0,1fr) auto minmax(0,1fr);gap:0 16px;padding:0 14px 6px}
+#boardbox{grid-area:1/2/3/3;height:calc(100vh - 56px);width:auto}
 .corners{flex-direction:column;justify-content:center}
-#ltop{grid-area:1/1}#lbottom{grid-area:2/1}#lact{grid-area:1/3/3/4;flex-direction:column;align-items:flex-start;justify-content:center;width:100%}
+.lchip{flex:none;height:64px}
+#ltop{grid-area:1/1}#lbottom{grid-area:2/1}#lact{grid-area:1/3/3/4;align-self:center}
 }

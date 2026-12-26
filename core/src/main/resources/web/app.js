@@ -110,12 +110,39 @@ $("soundBtn").onclick = () => { setMuted(!muted); showHome(); };
 $("privacyBtn").onclick = () => App.privacy();
 function chooseHow(game) {
   sheet("info", s => {
-    s.append(el("h2","",GAMES[game].name),
-      btn("big","Play with friends", () => openTable(game, false)), btn("soft","Practice with bots", () => openTable(game, true)), btn("link","How to play", () => how(game)));
+    const mode = (icon, title, text, f) => { const b = btn("mode", null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); s.append(b); };
+    s.append(el("h2","",GAMES[game].name));
+    mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {}));
+    mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game));
+    mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots","Just you against three bots", () => openTable(game, {solo:true}));
+    s.append(btn("link","How to play", () => how(game)));
   });
 }
-function openTable(game, solo) {
-  closeModal(); opening = {game, solo};
+/* Pass and play: how many people, and who they are. */
+function passSetup(game) {
+  const saved = store.json("pass"), people = saved.people || [], g = GAMES[game]; let n = saved.n || 2;
+  while (people.length < 4) { const i = people.length; people.push({name: i ? "" : me.name, face: i ? (me.face + i * 3) % FACE.length : me.face}); }
+  sheet("info", s => {
+    s.append(el("h2","","Pass and play"));
+    const seg = el("div","seg count3"), list = el("div","people");
+    const draw = () => {
+      seg.textContent = ""; for (const k of [2,3,4]) { const b = btn("", k + " players", () => { n = k; draw(); }); b.setAttribute("aria-pressed", n === k); seg.append(b); }
+      list.textContent = "";
+      for (let i = 0; i < n; i++) {
+        const p = people[i], row = el("div","person"), f = btn("av", FACE[p.face], () => { p.face = (p.face + 1) % FACE.length; f.textContent = FACE[p.face]; }); f.setAttribute("aria-label", `Change face of player ${i+1}`);
+        if (g.colour) f.style.setProperty("--pc", `var(--${g.colour(i, n)})`);
+        const inp = el("input"); inp.maxLength = 14; inp.value = p.name; inp.placeholder = "Player " + (i+1); inp.setAttribute("aria-label","Name of player " + (i+1)); inp.oninput = () => { p.name = inp.value; };
+        row.append(f, inp); list.append(row);
+      }
+    };
+    draw(); s.append(seg, list);
+    s.append(btn("big","Start", () => { store.set("pass", JSON.stringify({n, people})); openTable(game, {people: people.slice(0, n).map((p,i) => ({name: p.name.trim() || "Player " + (i+1), face: p.face}))}); }),
+      btn("link","House rules", () => { store.set("pass", JSON.stringify({n, people})); houseRules(game, () => passSetup(game)); }));
+  });
+}
+function openTable(game, how) {
+  closeModal(); opening = {game, ...how};
+  if (how.people && !me.name) { me.name = how.people[0].name; saveMe(); }
   const go = () => { if (ws && ws.readyState === 1) { sayName = me.name; hello(); } else { sayName = me.name; connect(); } };
   if (me.name) go(); else profile("Continue", go);
 }
@@ -163,15 +190,17 @@ const buzz = p => { if (!muted && navigator.vibrate) try { navigator.vibrate(p);
 
 /* ---- state ---- */
 const P = id => S.players.find(p => p.id === id) || {name:"Someone", face:0};
-const who = id => id === S.you ? "You" : P(id).name;
+/* In pass and play "you" is whoever holds the phone, so everyone goes by name. */
+const isYou = id => !S.local && id === S.you;
+const who = id => isYou(id) ? "You" : P(id).name;
 const myTurn = () => S.phase === "playing" && S.turn === S.you;
 let turnKey = "";
 function update(m) {
   const old = S; S = m;
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
-    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); if (o.solo) send({t:"solo"});
-    hideLobbyUntil = o.solo ? Date.now() + 1500 : 0;
+    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
+    hideLobbyUntil = o.solo || o.people ? Date.now() + 1500 : 0;
   }
   opening = null;
   if (m.phase === "lobby") { document.body.removeAttribute("data-s"); closeModal("over"); turnKey = ""; if (Date.now() > hideLobbyUntil) { renderLobby(); show("lobby"); } return; }
@@ -179,7 +208,7 @@ function update(m) {
   const g = GAMES[m.game], fresh = !old || old.round !== m.round || old.game !== m.game || old.phase === "lobby";
   if (fresh) closeModal("over");
   show("game"); for (const id in GAMES) $(id).hidden = id !== m.game;
-  $("rnd").textContent = m.solo ? "Practice" : m.rules.target ? `Round ${m.round}, first to ${m.rules.target}` : `Round ${m.round}`;
+  $("rnd").textContent = m.local ? "Pass and play" : m.solo ? "Practice" : m.rules.target ? `Round ${m.round}, first to ${m.rules.target}` : `Round ${m.round}`;
   clock(m);
   const key = m.phase === "playing" && m.turn === m.you ? "me" + m.round : "";
   const done = g.update(m, old, fresh); // resolves when the screen has caught up with the move
@@ -188,7 +217,7 @@ function update(m) {
     if (key && key !== turnKey) { beep([520,780]); buzz(60); }
     turnKey = key;
     if (m.phase === "over" && (!old || old.phase !== "over")) {
-      if (old && old.phase === "playing" && m.order.includes(m.you)) record(m);
+      if (old && old.phase === "playing" && m.order.includes(m.you) && !m.local) record(m);
       if (m.winner === m.you) confetti();
       setTimeout(() => S && S.phase === "over" && !modalKind && results(), old ? 1300 : 0);
     } else if (m.phase === "over" && modalKind === "over") results();
@@ -198,6 +227,7 @@ let hideLobbyUntil = 0;
 function record(m) { const r = store.json("record"), x = r[m.game] || {p:0,w:0}; x.p++; if (m.winner === m.you) x.w++; r[m.game] = x; store.set("record", JSON.stringify(r)); }
 let clockAnim;
 function clock(m) {
+  $("reactBtn").hidden = !!m.local;
   const c = $("clock"); if (clockAnim) clockAnim.cancel(); c.hidden = m.left == null; if (c.hidden) return;
   const total = m.rules.timer * 1000; clockAnim = c.animate([{transform:`scaleX(${m.left/total})`},{transform:"scaleX(0)"}], {duration:Math.max(1,m.left), fill:"forwards"});
 }
@@ -244,7 +274,7 @@ function renderLobby() {
   if (S.players.length > S.plays) box.append(el("p","watch",`${S.plays} play at a time. The others watch and play next.`));
   else if (S.players.length < S.max) box.append(S.host ? btn("seat empty","+ Add a bot", () => send({t:"addBot"})) : el("div","seat empty","Open seat"));
   const rr = $("rulesRow"); rr.textContent = ""; const w = el("span"); w.append(el("b","","House rules"), el("small","",ruleSummary() || "Standard rules")); rr.append(w); if (S.host) rr.append(el("u","","Change"));
-  rr.disabled = !S.host; rr.onclick = houseRules;
+  rr.disabled = !S.host; rr.onclick = () => houseRules(S.game);
   const f = $("lfoot"), n = S.players.length; f.textContent = "";
   if (S.host) {
     const b = btn("big", n < 2 ? "Waiting for players" : `Start with ${Math.min(n, S.plays)} players`, () => send({t:"start"})); b.disabled = n < 2; f.append(b);
@@ -261,9 +291,10 @@ function closeTable() {
   if (S.players.filter(p => !p.bot).length < 2) return send({t:"close"});
   sheet("info", s => s.append(el("h2","","Close the table?"), el("p","mid","The game ends for everyone."), btn("big","Keep the table open", dismiss), btn("soft","Close it", () => { closeModal(); send({t:"close"}); })));
 }
-function houseRules() {
-  const g = GAMES[S.game], r = {...S.rules};
-  const save = () => { store.set("rules." + S.game, JSON.stringify(r)); send({t:"rules", ...r}); };
+/* Works in the lobby, and before a game from the saved choices. `back` is where Done leads. */
+function houseRules(game, back) {
+  const g = GAMES[game], r = S ? {...S.rules} : {...g.standard, ...store.json("rules." + game)};
+  const save = () => { store.set("rules." + game, JSON.stringify(r)); if (S) send({t:"rules", ...r}); };
   sheet("info", s => {
     s.append(el("h2","","House rules"));
     const choice = (title, key, list) => { const w = el("div","opt"); w.append(el("b","",title)); const seg = el("div","seg");
@@ -272,9 +303,9 @@ function houseRules() {
       const b = btn("toggle", null, () => { r[o.key] = !r[o.key]; b.setAttribute("aria-checked", r[o.key]); save(); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", !!r[o.key]);
       const w = el("span"); w.append(el("b","",o.title), el("small","",o.on)); b.append(w, el("i")); s.append(b);
     } else choice(o.title, o.key, o.list);
-    choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
-    choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
-    s.append(btn("big","Done", () => closeModal()));
+    if (!back) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
+    if (!back) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
+    s.append(btn("big","Done", () => back ? back() : closeModal()));
   });
 }
 
@@ -287,7 +318,7 @@ function sheet(kind, fill, lock) {
   if (!lock) v.onclick = e => { if (e.target === v) dismiss(); };
   $("modal").append(v);
 }
-function dismiss() { closeModal(); if (S && S.phase === "over") results(); }
+function dismiss() { closeModal(); if (S && S.phase === "over") results(); else if (S && S.game === "cards" && S.phase === "playing" && $("hand").classList.contains("shut")) handOver(); }
 function how(game) {
   sheet("info", s => { s.append(el("h2","",`How to play ${GAMES[game].name}`)); const u = el("ul"); for (const t of GAMES[game].how) u.append(el("li","",t)); s.append(u, btn("big","Got it", dismiss)); });
 }
@@ -297,18 +328,18 @@ function menu() {
     s.append(el("h2","","Menu"), btn("soft","How to play", () => how(S.game)));
     if (!S.solo) s.append(btn("soft","Invite friends", () => sheet("info", x => { x.append(el("h2","","Invite friends")); const i = el("div","invite"); inviteBox(i); x.append(i, el("p","mid","Anyone who joins now plays from the next round."), btn("big","Done", dismiss)); })));
     s.append(btn("soft", muted ? "Turn sound on" : "Turn sound off", () => { setMuted(!muted); menu(); }));
-    if (S.host) for (const p of S.players) if (!p.bot && !p.host) s.append(btn("soft",`Let a bot play for ${p.name}`, () => { closeModal(); send({t:"remove", id:p.id}); }));
-    s.append(S.host ? btn("soft", S.solo ? "End practice" : "Close the table", S.solo ? () => send({t:"close"}) : closeTable) : btn("soft","Leave the table", () => { closeModal(); send({t:"leave"}); }));
+    if (S.host && !S.local) for (const p of S.players) if (!p.bot && !p.host) s.append(btn("soft",`Let a bot play for ${p.name}`, () => { closeModal(); send({t:"remove", id:p.id}); }));
+    s.append(S.host ? btn("soft", S.solo ? "End the game" : "Close the table", S.solo ? () => send({t:"close"}) : closeTable) : btn("soft","Leave the table", () => { closeModal(); send({t:"leave"}); }));
     s.append(btn("big","Back to the game", dismiss));
   });
 }
 function results() {
   const g = GAMES[S.game];
   sheet("over", s => {
-    s.append(el("h2","", S.champ ? `${who(S.champ)} ${S.champ === S.you ? "win" : "wins"} the match!` : `${who(S.winner)} ${S.winner === S.you ? "win" : "wins"}!`));
+    s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
     for (const p of S.players.slice().sort((a,b) => g.rank(b) - g.rank(a))) {
       const w = p.id === S.winner, r = el("div","row" + (w ? " win" : "")); r.append(avatar(p));
-      const n = el("div","name", p.id === S.you ? "You" : p.name); g.leftover(p, n);
+      const n = el("div","name", who(p.id)); g.leftover(p, n);
       const t = el("div","pts", p.score); t.append(el("small","", w && S.gained > 1 ? `+${S.gained} this round` : g.unit(p))); r.append(n,t); s.append(r);
     }
     if (S.host) { s.append(btn("big", S.champ ? "New match" : "Play again", () => send({t:"start"}))); s.append(S.solo ? btn("soft","Back to the home screen", () => send({t:"close"})) : btn("soft","Change game or rules", () => send({t:"lobby"})), ...(S.solo ? [] : [btn("link","Close the table", closeTable)])); }
@@ -327,10 +358,10 @@ function floatReaction(m) {
 
 /* The app's back button. Answers "done" when the page handled it, "exit" at the home screen, or "ask" at a table. */
 window.onBack = () => {
-  if (modalKind && modalKind !== "over") { dismiss(); return "done"; }
+  if (modalKind && modalKind !== "over" && modalKind !== "pass") { dismiss(); return "done"; }
   if (!$("home").hidden) return "exit";
   if (!$("join").hidden) { if (secret) { opening = null; showHome(); return "done"; } return "ask"; }
-  if (S && S.host && S.solo) { send({t:"close"}); return "done"; }
+  if (S && S.host && S.solo && !S.local) { send({t:"close"}); return "done"; }
   if (S && S.host && S.phase === "lobby") { closeTable(); return "done"; }
   return "ask";
 };

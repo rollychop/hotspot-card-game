@@ -19,7 +19,7 @@ class Conn {
     fun send(o: JsonObject) { if (out.trySend(o.toString()).isFailure) out.close() }
 }
 
-class Player(val id: String, token: String, var name: String, val host: Boolean, var bot: Boolean, var face: Int) {
+class Player(val id: String, token: String, var name: String, val host: Boolean, var bot: Boolean, var face: Int, val local: Boolean = false) {
     var token = token; private set
     fun retake(by: String) = apply { token = by }
     /** Real bots can be removed by the host. A bot standing in for a person gives the seat back when they return. */
@@ -32,8 +32,8 @@ class Player(val id: String, token: String, var name: String, val host: Boolean,
     var played = 0
     /** Turns in a row that ran out of time. */
     var missed = 0
-    val connected get() = bot || conn != null
-    val here get() = bot || (conn != null && missed < 2)
+    val connected get() = bot || local || conn != null
+    val here get() = bot || local || (conn != null && missed < 2)
 }
 
 /** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
@@ -56,6 +56,8 @@ class Room(
     private var champion: String? = null
     /** Practice against bots: nobody can join and the table isn't announced. */
     private var solo = false
+    /** Pass and play: everybody shares the host's phone, so the host's taps count for whoever's turn it is. */
+    private var local = false
     private var nextId = 1
     private var urls = joinUrls()
     private var autoJob: Job? = null
@@ -84,7 +86,7 @@ class Room(
     /** Returns the seated player, or null when the person still has to give a name or can't sit down. */
     suspend fun hello(conn: Conn, token: String, name: String, secret: String?, face: Int, claim: Boolean?): Player? = lock.withLock {
         if (token.length < 8) return null
-        var p = players.find { it.token == token && !it.pureBot }
+        var p = players.find { it.token == token && !it.pureBot && !it.local }
         // Only the app itself knows the secret, so it always gets the host's seat back.
         if (p == null && secret == hostSecret) p = players.find { it.host }?.retake(token)
         val isHost = secret == hostSecret && players.none { it.host }
@@ -137,6 +139,7 @@ class Room(
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
             "solo" -> if (p.host && match == null) error = solo()
+            "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
             "lobby" -> if (p.host && !playing) { match = null; resetIfDone() }
             "addBot" -> if (p.host && match == null) error = addBot()
@@ -144,7 +147,7 @@ class Room(
                 val target = players.find { it.id == m.str("id") }
                 if (p.host && target != null && !target.host) unseat(target, "removed")
             }
-            else -> error = match?.act(p.id, m)
+            else -> error = match?.let { it.act(if (local) it.current else p.id, m) }
         }
         if (error != null) p.conn?.send(msg("toast") { put("text", error) }) else afterAction()
     }
@@ -205,11 +208,27 @@ class Room(
         return start()
     }
 
+    private fun passAndPlay(host: Player, m: JsonObject): String? {
+        val people = (m["people"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        if (people.size !in 2..4) return "Pick 2, 3 or 4 players"
+        solo = true
+        local = true
+        onTable(null)
+        players.removeAll { it !== host }
+        people.forEachIndexed { i, x ->
+            val name = tidy(x.str("name").orEmpty()).ifEmpty { "Player ${i + 1}" }
+            val face = (x.int("face") ?: i).coerceIn(0, FACES - 1)
+            if (i == 0) { host.name = name; host.face = face }
+            else players += Player("p${nextId++}", "local", unique(name), false, false, face, local = true)
+        }
+        return start()
+    }
+
     /** The host goes back to the home screen: everybody leaves and the table starts fresh. */
     private fun close() {
         for (p in players) p.conn?.let { it.send(msg(if (p.host) "home" else "closed")); if (!p.host) it.out.close() }
         players.clear()
-        match = null; roundNumber = 0; champion = null; solo = false
+        match = null; roundNumber = 0; champion = null; solo = false; local = false
         onTable(null)
         scheduleAuto()
     }
@@ -252,7 +271,7 @@ class Room(
     private fun scheduleAuto() {
         val m = match
         val p = m?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
-        val limit = rules.getValue(kind).int("timer") ?: 0
+        val limit = if (local) 0 else rules.getValue(kind).int("timer") ?: 0
         val key = if (p == null || (!p.bot && p.connected && limit == 0)) "" else "$roundNumber/${m.actions}/${p.id}/${p.bot}/${p.connected}/${p.here}"
         if (key == autoKey) return
         autoKey = key
@@ -278,9 +297,10 @@ class Room(
     private fun view(me: Player, events: List<JsonObject>) = buildJsonObject {
         val m = match
         val over = m?.winner != null
+        val viewer = if (local && m != null) m.current else me.id
         put("t", "state"); put("game", kind.id)
         put("phase", if (m == null) "lobby" else if (over) "over" else "playing")
-        put("you", me.id); put("host", me.host); put("round", roundNumber)
+        put("you", viewer); put("host", me.host); put("local", local); put("round", roundNumber)
         put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion)
         put("rules", rules.getValue(kind))
         putJsonArray("urls") { urls.forEach { add(it) } }
@@ -296,7 +316,7 @@ class Room(
             putJsonArray("order") { m.players.forEach { add(it) } }
             put("turn", m.current); put("winner", m.winner); put("gained", if (over) gained else 0)
             if (deadline > 0) put("left", (deadline - System.currentTimeMillis()).coerceAtLeast(0))
-            m.view(this, me.id)
+            m.view(this, viewer)
         }
         putJsonArray("events") { events.forEach { add(it) } }
     }

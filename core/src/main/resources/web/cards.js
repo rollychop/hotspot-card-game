@@ -20,7 +20,7 @@ function card(c) {
 function narrate(ev) {
   let t = "";
   for (const e of ev) {
-    const w = e.player && who(e.player), you = e.player === S.you;
+    const w = e.player && who(e.player), you = isYou(e.player);
     if (e.type === "play") { t = `${w} played ${(NAMES[e.card.s] ? NAMES[e.card.s] + " " : "") + (KIND[e.card.k] || e.card.k)}`; beep([300], "sine", .2); }
     if (e.type === "skip") { t += you ? ", you're skipped" : `, ${w} is skipped`; if (you) shout("Skipped!"); }
     if (e.type === "reverse" && S.order.length > 2) t += ", play turns around";
@@ -29,9 +29,9 @@ function narrate(ev) {
     if (e.type === "call") { shout("Last card!"); t = `${w} ${you ? "have" : "has"} one card left`; beep([660,880,1100]); }
     if (e.type === "caught") { t = `${who(e.by)} caught ${you ? "you" : w} not calling`; }
     if (e.type === "shuffle") t += (t ? ", " : "") + "pile reshuffled";
-    if (e.type === "swap") { const o = e.by === S.you; t = you || o ? `You and ${you ? P(e.by).name : w} swapped hands` : `${w} and ${P(e.by).name} swapped hands`; if (you || o) shout("Swap!"); }
+    if (e.type === "swap") { const o = isYou(e.by); t = you || o ? `You and ${you ? P(e.by).name : w} swapped hands` : `${w} and ${P(e.by).name} swapped hands`; if (you || o) shout("Swap!"); }
     if (e.type === "rotate") { t += ", every hand moves along"; shout("Pass it on!"); }
-    if (e.type === "deal") t = S.turn === S.you ? "Cards are dealt, you start" : `Cards are dealt, ${P(S.turn).name} starts`;
+    if (e.type === "deal") t = isYou(S.turn) ? "Cards are dealt, you start" : `Cards are dealt, ${P(S.turn).name} starts`;
     if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); }
   }
   if (t) say(t);
@@ -66,8 +66,8 @@ function renderGame() {
   const st = $("status"); st.textContent = "";
   let head, sub;
   if (!S.hand) { head = "Round in progress"; sub = "You're watching this one and play next"; }
-  else if (S.phase === "over") { head = who(S.winner) + (S.winner === S.you ? " win!" : " wins!"); sub = ""; }
-  else if (mine) { head = "Your turn"; sub = S.pending ? (can ? `Stack another ${S.top.k}, or draw ${S.pending}` : `Tap Draw to take ${S.pending}`) : S.canPass ? "Play the card you drew, or keep it" : can ? "Match the colour or symbol" : "Nothing fits, tap Draw"; }
+  else if (S.phase === "over") { head = who(S.winner) + (isYou(S.winner) ? " win!" : " wins!"); sub = ""; }
+  else if (mine) { head = S.local ? P(S.you).name + "'s turn" : "Your turn"; sub = S.pending ? (can ? `Stack another ${S.top.k}, or draw ${S.pending}` : `Tap Draw to take ${S.pending}`) : S.canPass ? "Play the card you drew, or keep it" : can ? "Match the colour or symbol" : "Nothing fits, tap Draw"; }
   else { head = P(S.turn).name + "'s turn"; sub = P(S.turn).on ? "" : "Away, a bot will move for them soon"; }
   st.append(head); if (sub) st.append(el("small","",sub));
   $("bpass").hidden = !S.canPass; $("bcall").hidden = !S.canCall;
@@ -107,7 +107,7 @@ function renderHand() {
 addEventListener("resize", () => { if (S && S.game === "cards" && !$("game").hidden) renderHand(); });
 
 function tap(id) {
-  if (!S || S.phase !== "playing") return;
+  if (!S || $("hand").classList.contains("shut") || S.phase !== "playing") return;
   const c = (S.hand || []).find(x => x.id === id); if (!c) return;
   if (S.turn !== S.you) return toast(`Wait, it's ${P(S.turn).name}'s turn`);
   if (!c.ok) {
@@ -187,6 +187,7 @@ $("ringsvg").innerHTML = '<circle cx="100" cy="100" r="96" stroke-width="1.6" op
 GAMES.cards = {
   name: "Last Card", tagline: "Match colours, empty your hand",
   art(box) { [{s:"R",k:"skip"},{s:"B",k:"7"},{s:"W",k:"+4"}].forEach(c => box.append(card(c))); },
+  standard: {target:200, cards:7, stack:false, drawUntil:false, sevenZero:false},
   options: [
     {key:"target", title:"Match", list:[[0,"One round"],[100,"100"],[200,"200"],[500,"500"]], say: v => v ? `first to ${v} points` : ""},
     {key:"cards", title:"Cards to start with", list:[[5,"5"],[7,"7"],[10,"10"]], say: v => v === 7 ? "" : v + " cards each"},
@@ -201,10 +202,14 @@ GAMES.cards = {
     "Before you play your second-to-last card, tap “Last card!”. If you forget, others can catch you and you draw two.",
     "The winner scores the cards left in everyone's hands: numbers at face value, action cards 20, wilds 50."],
   update(m, old, fresh) {
+    const pass = m.local && m.phase === "playing" && (fresh || !old || old.turn !== m.turn || $("hand").classList.contains("shut"));
+    if (pass && fresh) for (const [id,e] of handEls) { e.remove(); handEls.delete(id); }
+    $("hand").classList.toggle("shut", !!pass);
     const from = !fresh || (old && old.phase === "over") ? positions() : null;
     renderGame();
     if (from && m.events.length) animate(m.events, from);
     narrate(m.events);
+    if (pass) setTimeout(() => S && S.phase === "playing" && $("hand").classList.contains("shut") && modalKind !== "pass" && handOver(), fresh || calm ? 0 : 1100);
     if (!myTurn()) closeModal("pick");
   },
   rank: p => p.score * 1000 - (p.count || 0),
@@ -213,3 +218,11 @@ GAMES.cards = {
   unit: p => p.wins === 1 ? "1 win" : p.wins + " wins",
   spot(id) { const o = oppEls().find(e => e.dataset.id === id); return (o ? o.querySelector(".av") : $("status")).getBoundingClientRect(); },
 };
+
+/* Pass and play: nobody sees a hand until its owner has the phone. */
+function handOver() {
+  sheet("pass", s => {
+    const p = P(S.turn); s.append(avatar(p), el("h2","",`Pass the phone to ${p.name}`), el("p","mid","Everyone else, look away."),
+      btn("big",`I'm ${p.name}, show my cards`, () => { closeModal(); $("hand").classList.remove("shut"); }));
+  }, true);
+}
