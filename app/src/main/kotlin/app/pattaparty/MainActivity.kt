@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Reports.open(this)
         nearby = Nearby(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this).apply {
@@ -74,6 +75,7 @@ class MainActivity : Activity() {
         if (to.scheme != "http" || to.host.isNullOrEmpty()) return
         nearby.stop()
         visiting = to
+        Reports.event("join_table")
         nearby.use(to.host)
         // A page served by another phone gets no access to this one.
         web.removeJavascriptInterface("App")
@@ -134,6 +136,7 @@ class MainActivity : Activity() {
 
         /** Low memory can end the page while the app is in the background. The table itself keeps running. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (detail.didCrash()) Reports.problem(RuntimeException("The page crashed"))
             recreate()
             return true
         }
@@ -159,6 +162,18 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun join(url: String, name: String, face: Int) = runOnUiThread { visit(url, name, face) }
+
+        @JavascriptInterface
+        fun reports() = Reports.state
+
+        @JavascriptInterface
+        fun setReports(on: Boolean) = Reports.choose(on)
+
+        @JavascriptInterface
+        fun event(name: String, details: String) = Reports.event(name, JSONObject(details))
+
+        @JavascriptInterface
+        fun problem(kind: String, text: String, stack: String) = Reports.problem(PageError(kind, text, stack))
 
         @JavascriptInterface
         fun privacy() = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_url)))) } }

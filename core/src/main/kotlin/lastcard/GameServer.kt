@@ -25,6 +25,7 @@ class GameServer(
     private val appName: String = "Patta Party",
     onTable: (String?) -> Unit = {},
     addresses: () -> List<String> = ::localAddresses,
+    private val onError: (Exception) -> Unit = {},
 ) {
     val port = (preferredPort..preferredPort + 20).first(::isFree)
     val hostSecret: String = UUID.randomUUID().toString()
@@ -40,7 +41,7 @@ class GameServer(
         }
         routing {
             get("/") { file("index.html", ContentType.Text.Html.withCharset(Charsets.UTF_8)) }
-            for (name in listOf("app.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
+            for (name in listOf("report.js", "app.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
             get("/style.css") { file("style.css", ContentType.Text.CSS.withCharset(Charsets.UTF_8)) }
             get("/table") { call.respondText(room.summary().toString(), ContentType.Application.Json) }
             get("/baloo2.woff2") { file("baloo2.woff2", ContentType("font", "woff2")) }
@@ -81,12 +82,18 @@ class GameServer(
             for (frame in incoming) {
                 if (frame !is Frame.Text) continue
                 val m = runCatching { Json.parseToJsonElement(frame.readText()).jsonObject }.getOrNull() ?: continue
-                when (m.str("t")) {
-                    "ping" -> conn.send(msg("pong"))
-                    "hello" -> {
-                        player = room.hello(conn, m.str("token").orEmpty(), m.str("name").orEmpty(), m.str("host"), m.int("face") ?: 0, m["claim"]?.let { m.flag("claim") })
+                try {
+                    when (m.str("t")) {
+                        "ping" -> conn.send(msg("pong"))
+                        "hello" -> {
+                            player = room.hello(conn, m.str("token").orEmpty(), m.str("name").orEmpty(), m.str("host"), m.int("face") ?: 0, m["claim"]?.let { m.flag("claim") })
+                        }
+                        else -> player?.let { room.handle(it, m) }
                     }
-                    else -> player?.let { room.handle(it, m) }
+                } catch (e: Exception) {
+                    // Ktor would close this connection and only write to its log.
+                    if (e !is CancellationException) onError(e)
+                    throw e
                 }
             }
         } finally {

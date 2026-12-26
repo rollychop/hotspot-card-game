@@ -5,3 +5,4 @@ local.properties
 signing.properties
 *.jks
 *.apk
+google-services.json

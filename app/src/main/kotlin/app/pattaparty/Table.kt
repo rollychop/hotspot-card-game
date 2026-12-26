@@ -27,7 +27,7 @@ object Table {
                     nearby.hide()
                 }
             }
-        })
+        }, onError = Reports::problem)
         made.start()
         made.also { server = it }
     }

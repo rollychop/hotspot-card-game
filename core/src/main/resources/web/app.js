@@ -104,7 +104,7 @@ function receive(m) {
   }
   if (m.t === "yours") return sheet("yours", s => s.append(el("h2","",`Are you ${m.name}?`), el("p","mid",`${m.name} was playing here and dropped off.`),
     btn("big","Yes, take my seat back", () => { closeModal(); hello(true); }), btn("soft","No, I'm new here", () => { closeModal(); hello(false); })), true);
-  if (m.t === "home") { S = null; closeModal(); return showHome(); }
+  if (m.t === "home") { Report.follow(null, S); S = null; closeModal(); return showHome(); }
   if (m.t === "noTable") return finish("No table here yet", "Ask your friend to open one. You join by yourself as soon as it opens.", "Try again");
   if (m.t === "closed") return finish("The table is closed", "The host ended the game.", "Try again");
   if (m.t === "full") return finish("The table is full", "Every seat is taken. Ask the host to free one.", "Try again");
@@ -144,6 +144,14 @@ function showHome() {
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
+  if (Report.state() === "ask" && !modalKind) askReports();
+}
+/* Asked once, on the first home screen. Both answers are equally easy, and Settings can change it. */
+function askReports() {
+  const answer = on => () => { Report.choose(on); closeModal(); };
+  sheet("reports", s => s.append(el("h2","","Help us fix and improve the games?"),
+    el("p","mid","The app can send crash reports and which games get played to the makers, through Google Firebase. Never your name. You can change this in Settings."),
+    btn("soft","Yes, send them", answer(true)), btn("soft","No thanks", answer(false)), btn("link","Privacy", () => App.privacy())), true);
 }
 $("settingsBtn").onclick = settings;
 /* An on/off switch with a line that explains it. */
@@ -157,6 +165,7 @@ function settings() {
     s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
     if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
+    if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and play counts", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on)));
     s.append(btn("big","Done", dismiss));
   });
 }
@@ -277,7 +286,7 @@ const who = id => isYou(id) ? "You" : P(id).name;
 const myTurn = () => S.phase === "playing" && S.turn === S.you;
 let turnKey = "";
 function update(m) {
-  const old = S; S = m; stayAwake();
+  const old = S; S = m; stayAwake(); Report.follow(m, old);
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
     send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.bots) send({t:"solo", bots:o.bots}); if (o.people) send({t:"local", people:o.people});
