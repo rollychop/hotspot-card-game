@@ -19,7 +19,7 @@ Every game has three ways to play: with friends on their own phones, **Pass and 
 3. Friends scan the QR code. If the page won't open, they should turn off mobile data.
 4. The host starts the game. Add bots to fill seats.
 
-**Move hints**, which point out the moves you can make, are off by default. The host can turn them on for the whole table in Settings or House rules. Settings also has sound and vibration.
+**Move hints**, which point out the moves you can make, are off by default. The host can turn them on for the whole table in Settings or House rules. Settings also has sound, vibration and notifications.
 
 The game ends when the host closes the table. A player who loses connection keeps their seat, and a bot moves for them until they return.
 
@@ -32,7 +32,7 @@ The game ends when the host closes the table. A player who loses connection keep
 | `core/.../Room.kt` | The table: seats, scores, timers, and what each player may see. Knows nothing about any one game. |
 | `core/.../GameServer.kt` | Ktor server: the page, the QR code and the live connection (WebSocket). |
 | `core/src/main/resources/web/` | The screens. `app.js` is shared, `report.js` passes errors and play counts to the app, `cards.js` and `ludo.js` draw their games, and `boards.js` holds what `snakes.js`, `dots.js` and `four.js` share. |
-| `app/` | Android app: a WebView, finding tables nearby, and a service that keeps the table open. |
+| `app/` | Android app: a WebView, finding tables nearby, a service that keeps the table open (`HostService.kt`), and notifications (`Notices.kt`). |
 
 The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. After Ludo or Snakes and Ladders, **Dice rolls** on the results screen shows how often each player rolled each number.
 
@@ -56,5 +56,17 @@ Needs JDK 17+ and the Android SDK (platform 36).
 To sign with your own key, create `signing.properties` (git-ignored) with `storeFile`, `password` and `alias`, or pass its path with `-PsigningFile=`. Otherwise the debug key is used.
 
 Crash reports and play counts use Firebase Crashlytics and Google Analytics, and are sent only after the player says yes. To turn them on in your build, put your own Firebase project's `google-services.json` in `app/` (git-ignored). Without it the app never asks and never reports. `Reports.kt` talks to Firebase, and `report.js` tells it about games and page errors.
+
+### Notifications
+
+| Channel | Shows | Starts |
+| --- | --- | --- |
+| `host` | The table is open, and whose turn it is. Belongs to the hosting service. | On |
+| `joined` | A friend sat down while the host is in another app | On |
+| `turn` | The host's turn while they are in another app | On |
+| `new_games` | News, push topic `pattaparty_new_games` | Off |
+| `updates` | News, push topic `pattaparty_updates` | Off |
+
+The app asks for permission the first time somebody opens a table for friends. News needs `google-services.json`; without it those two switches are hidden. To send news, use Firebase console, Messaging: choose the topic, and under additional options set the Android notification channel to `new_games` or `updates`. Without a channel it goes to `updates`.
 
 [Privacy policy](PRIVACY.md). The font is [Baloo 2](https://github.com/EkType/Baloo2), under the SIL Open Font License.
