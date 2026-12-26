@@ -1,10 +1,10 @@
 # Patta Party privacy policy
 
-Last updated: 25 December 2026
+Last updated: 26 December 2026
 
 Patta Party is a set of games for people in the same room. This policy covers the Android app and the game page that friends open in their browser.
 
-**Nothing you do in the app reaches us.** There are no accounts, ads, analytics or tracking, and nothing is sent over the internet. What you type and play goes only to the phones at your table.
+**The games run on your own network, and what you type goes only to the phones at your table.** There are no accounts or ads. From version 1.10 the app can also send us crash reports and play counts, but only if you say yes. If you say no, nothing about you or your games is sent to us.
 
 ## What the app uses, and where it stays
 
@@ -12,6 +12,21 @@ Patta Party is a set of games for people in the same room. This policy covers th
 - **Game settings and results.** Your house rules, sound setting and win record are saved on your phone.
 - **The local network.** The phone that hosts sends the game to the other phones over your hotspot or Wi-Fi. This includes names, moves and reactions. The host's phone keeps it only while the table is open, and it never leaves that network. The connection isn't encrypted, so play on a network you trust.
 - **A seat code.** Each phone keeps a random code so it can return to its seat after losing connection. It isn't linked to you or your device.
+
+## Crash reports and play counts, only if you say yes
+
+The app asks once, on its first screen. You can change your answer at any time in Settings, under "Crash reports and play counts". If you say yes, it uses two Google services, Firebase Crashlytics and Google Analytics for Firebase, to send:
+
+- **Crash reports:** what went wrong and where in the app's code, the app version, and details of the phone such as its model, Android version, free memory and storage.
+- **Play counts:** which game was started, finished or stopped, how it was played (with friends, pass and play, or with bots), how many people and bots played, whether move hints were on, how long it took, and whether the host won. Also that you joined a friend's table, and general use of the app, such as when it was opened.
+- **Random IDs:** made by these services for this installation of the app, so we can tell one phone with ten crashes from ten phones with one.
+- **Rough location:** Google works out your country or city from your internet address. The app never asks for your phone's location.
+
+We never send names, faces, moves, cards, network addresses or your phone's advertising ID, and we don't use any of this for ads. Reports wait on your phone until it has internet.
+
+Friends who play in a browser send us nothing. The reports are only about the phone they come from.
+
+Google processes this data for us, sent over an encrypted connection. Crash reports are kept for 90 days and then removed. Data tied to a phone's random ID in Analytics is kept for at most 14 months. Totals without IDs may stay longer. See [Privacy and security in Firebase](https://firebase.google.com/support/privacy).
 
 ## Permissions
 
@@ -21,11 +36,13 @@ Patta Party is a set of games for people in the same room. This policy covers th
 
 ## Deleting your data
 
-Clear the app's storage in Android settings, or uninstall the app. In a browser, clear the site data for the game's address. We hold nothing, so there is nothing for us to delete.
+Clear the app's storage in Android settings, or uninstall the app. In a browser, clear the site data for the game's address.
+
+Turning off "Crash reports and play counts" stops sending, deletes reports still waiting on your phone and resets the Analytics ID. Crash reports and play counts already sent carry no name, and are removed after the times above.
 
 ## Children
 
-The app is meant for people aged 13 and over. It treats everyone the same: nothing is sent to us, whatever the player's age.
+The app is meant for people aged 13 and over. It treats everyone the same: nothing is sent to us unless the player says yes, whatever their age.
 
 ## Contact
 
