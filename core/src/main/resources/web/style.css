@@ -263,6 +263,15 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .tile:not(:first-child) .art{width:100%;height:96px}.tile:not(:first-child) .art>svg{display:block;width:100%;height:100%;margin:0}
 .tile:not(:first-child) h2{font-size:22px}.tile:not(:first-child) p{font-size:14.5px}
 
+/* your colour */
+.colourrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px}
+.colourrow small{display:block;color:var(--dim);font-size:14px;font-weight:500;line-height:1.25}
+#colourRow .colourrow{background:var(--ink2);border-radius:18px;padding:8px 12px 10px 16px;box-shadow:inset 0 2px 0 #ffffff14,0 5px 0 #15101c}
+.colours{display:flex;gap:6px;flex:none}
+.colours button{width:44px;height:44px;border-radius:50%;padding:12px;background:var(--pc);border:4px solid var(--ink2);color:#fff6e4}
+.colours button[data-k=Y]{color:#3a2600}.colours svg{display:block;width:100%;height:100%}
+.colours button[aria-checked=true]{box-shadow:0 0 0 3px var(--cream)}
+
 /* ways to play, pass and play */
 .mode{display:flex;align-items:center;gap:16px;text-align:left;background:var(--ink3);border-radius:18px;min-height:72px;padding:6px 18px;box-shadow:inset 0 2px 0 #ffffff1c,0 5px 0 #1a1423}
 .mode:active{transform:translateY(5px);box-shadow:none}

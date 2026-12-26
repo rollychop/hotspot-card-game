@@ -24,7 +24,14 @@ const goHome = () => { location.href = "app://home"; };
 let token = store.get("token");
 if (!token) { token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2,"0")).join(""); store.set("token", token); }
 const me = { name: hash.get("name") || store.get("name") || "", face: +(hash.get("face") || store.get("face") || Math.floor(Math.random() * FACE.length)) };
-const saveMe = () => { store.set("name", me.name); store.set("face", me.face); };
+/* The colour a person likes to play as. It only changes their own screen: whoever sits in that colour swaps with them there.
+   The table deals in seats and never hears about it, so any number of people can pick the same one. */
+me.colour = hash.get("colour") || store.get("colour") || ""; if (!NAMES[me.colour]) me.colour = "";
+/* How a seat's colour looks to somebody whose own seat is `own`. */
+const swapped = (c, own) => !me.colour ? c : c === own ? me.colour : c === me.colour ? own : c;
+/* The colour of a seat on this screen. In pass and play everyone shares the screen, so the seats keep theirs. */
+function seatColour(slot, colours) { const m = S.players.find(p => p.id === S.you); return S.local || !m || m.slot == null ? colours[slot] : swapped(colours[slot], colours[m.slot]); }
+const saveMe = () => { store.set("name", me.name); store.set("face", me.face); store.set("colour", me.colour); };
 
 /* Move hints point out the cards and tokens that can be played. Off unless the host turns them on, and then for the whole table. */
 const hintsOn = () => S ? S.hints : store.get("hints") === "1";
@@ -122,6 +129,17 @@ function drawFaces(box) {
   box.textContent = "";
   FACE.forEach((f,i) => { const b = btn("", f, () => { me.face = i; drawFaces(box); }); b.setAttribute("role","radio"); b.setAttribute("aria-checked", i === me.face); b.setAttribute("aria-label", "Face " + (i+1)); box.append(b); });
 }
+/* Four colours to pick from. `shown` is the one in use before the person has picked. */
+function colourPicker(done, shown = "") {
+  const box = el("div","colours"); box.setAttribute("role","radiogroup"); box.setAttribute("aria-label","Your colour");
+  const draw = () => { box.textContent = ""; for (const k of "RGYB") {
+    const b = btn("", null, () => { me.colour = k; saveMe(); draw(); done(); }); b.innerHTML = shape(k); b.dataset.k = k; b.style.setProperty("--pc", `var(--${k})`);
+    b.setAttribute("role","radio"); b.setAttribute("aria-checked", k === (me.colour || shown)); b.setAttribute("aria-label", NAMES[k]); box.append(b); } };
+  draw(); return box;
+}
+function colourRow(done, shown) { const r = el("div","colourrow"), w = el("span"); w.append(el("b","","Your colour"), el("small","","Only on your screen")); r.append(w, colourPicker(done, shown)); return r; }
+/* Shows a new colour in a game that is already on the screen. */
+function recolour() { if (S && S.phase !== "lobby") GAMES[S.game].update({...S, events:[]}, S, false); }
 $("jf").onsubmit = e => {
   e.preventDefault(); const n = $("nm").value.trim(); if (!n) { $("nm").focus(); return toast("Type your name first"); }
   $("nm").blur(); me.name = n; saveMe(); profileDone();
@@ -166,6 +184,7 @@ function settings() {
   sheet("info", s => {
     s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
+    if (!S || GAMES[S.game].colour && !S.local) s.append(colourRow(recolour, S && P(S.you).slot != null ? GAMES[S.game].seat(P(S.you).slot) : ""));
     if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
     if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and app use", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on, "settings")));
     if (window.App && App.notices) s.append(btn("soft","Notifications", notices));
@@ -234,12 +253,12 @@ function playersSheet(game, title, n, people, fallback, how) {
       list.textContent = "";
       for (let i = 0; i < n; i++) {
         const p = people[i], row = el("div","person"), f = btn("av", FACE[p.face], () => { p.face = (p.face + 1) % FACE.length; f.textContent = FACE[p.face]; }); f.setAttribute("aria-label", `Change face of player ${i+1}`);
-        if (g.colour) f.style.setProperty("--pc", `var(--${g.colour(i, n)})`);
+        if (g.colour) f.style.setProperty("--pc", `var(--${how.bots ? swapped(g.colour(i, n), g.colour(0, n)) : g.colour(i, n)})`);
         const inp = el("input"); inp.maxLength = 14; inp.value = p.name; inp.placeholder = fallback(i); inp.setAttribute("aria-label","Name of player " + (i+1)); inp.oninput = () => { p.name = inp.value; };
         row.append(f, inp); if (how.bots && i) row.append(el("small","","Bot")); list.append(row);
       }
     };
-    draw(); s.append(seg, list);
+    draw(); s.append(seg, list); if (how.bots && g.colour) s.append(colourRow(draw, g.colour(0, n)));
     s.append(btn("big","Start", () => {
       if (how.bots) { me.name = me.name.trim(); if (!me.name) { list.querySelector("input").focus(); return toast("Type your name first"); } }
       how.save(n); how.start(people.slice(0, n).map((p,i) => ({name: p.name.trim() || fallback(i), face: p.face})));
@@ -263,14 +282,14 @@ function findTables() {
     tablesBox = el("div","tables"); s.append(tablesBox); window.onTables([]);
     const f = el("form","addr"), i = el("input"); i.placeholder = "Or type the address"; i.setAttribute("aria-label","Table address"); i.inputMode = "url"; i.autocomplete = "off"; i.autocapitalize = "off";
     const b = el("button","soft","Join"); f.append(i, b); s.append(f);
-    f.onsubmit = e => { e.preventDefault(); const a = i.value.trim().replace(/^https?:\/\//,"").replace(/\/.*$/,""); if (!/^[\w.-]+(:\d+)?$/.test(a)) return toast("Type the address shown on your friend's phone, like 192.168.43.1:8080"); Report.event("join_table", {from: "typed"}); App.join("http://" + (a.includes(":") ? a : a + ":8080"), me.name, me.face); };
+    f.onsubmit = e => { e.preventDefault(); const a = i.value.trim().replace(/^https?:\/\//,"").replace(/\/.*$/,""); if (!/^[\w.-]+(:\d+)?$/.test(a)) return toast("Type the address shown on your friend's phone, like 192.168.43.1:8080"); Report.event("join_table", {from: "typed"}); App.join("http://" + (a.includes(":") ? a : a + ":8080"), me.name, me.face, me.colour); };
   });
   App.find();
 }
 window.onTables = list => {
   if (!tablesBox || modalKind !== "find") return; tablesBox.textContent = "";
   if (list.length && searching) { Report.event("table_found", {seconds: since(searching), tables: list.length}); searching = 0; }
-  for (const t of list) { const g = GAMES[t.game]; tablesBox.append(btn("row", null, () => { Report.event("join_table", {from: "list"}); App.join(t.url, me.name, me.face); })); const r = tablesBox.lastChild; const n = el("div","name",t.host + "'s table"); n.append(el("small","",`${g ? g.name : "Game"}, ${t.players} of ${t.max} seated`)); r.append(n, el("b","","Join")); }
+  for (const t of list) { const g = GAMES[t.game]; tablesBox.append(btn("row", null, () => { Report.event("join_table", {from: "list"}); App.join(t.url, me.name, me.face, me.colour); })); const r = tablesBox.lastChild; const n = el("div","name",t.host + "'s table"); n.append(el("small","",`${g ? g.name : "Game"}, ${t.players} of ${t.max} seated`)); r.append(n, el("b","","Join")); }
   if (!list.length) tablesBox.append(el("p","mid looking","Looking for tables…"));
 };
 
@@ -395,6 +414,7 @@ function renderLobby() {
   if (S.players.length > S.plays) box.append(el("p","watch",`${S.plays} play at a time. The others watch and play next.`));
   else if (S.players.length < S.max) box.append(S.host ? btn("seat empty","+ Add a bot", () => { Report.event("add_bot", {game: S.game}); send({t:"addBot"}); }) : el("div","seat empty","Open seat"));
   const rr = $("rulesRow"); rr.textContent = ""; const w = el("span"); w.append(el("b","","House rules"), el("small","",ruleSummary() || "Standard rules")); rr.append(w); if (S.host) rr.append(el("u","","Change"));
+  const cr = $("colourRow"); cr.hidden = !GAMES[S.game].colour; cr.replaceChildren(colourRow(() => {}));
   rr.disabled = !S.host; rr.onclick = () => houseRules(S.game);
   const f = $("lfoot"), n = S.players.length; f.textContent = "";
   if (S.host) {

@@ -11,6 +11,7 @@ function spotOf(view, place, token) {
   if (place > 50) return turned([7, 13 - (place - 51)], view);
   return turned(LSTEP[place % 13], (view + Math.floor(place / 13)) % 4);
 }
+const lcol = slot => seatColour(slot, LCOL);
 const viewOf = slot => { if (S.local) return slot; const m = S.players.find(p => p.id === S.you); return (slot - (m && m.slot != null ? m.slot : 0) + 4) % 4; };
 
 /* ---- the board is flat, seen straight from above, so every side of it is the same size ---- */
@@ -30,7 +31,7 @@ function drawBoard() {
   const PAPER = "#fff6e4";
   let h = rect(-.35, -.35, 15.7, 15.7, PAPER, .8);
   for (let v = 0; v < 4; v++) {
-    const k = LCOL[(v - viewOf(0) + 4) % 4], [light, mid] = TONE[k], q = p => turned(p, v);
+    const k = lcol((v - viewOf(0) + 4) % 4), [light, mid] = TONE[k], q = p => turned(p, v);
     LSTEP.forEach((p,i) => {
       const [x,y] = q(p); h += rect(x+.05, y+.05, .9, .9, i === 0 ? mid : "#eaddc3");
       if (i === 8) h += star(x+.5, y+.5, "none", "#a8977a");
@@ -57,7 +58,7 @@ function arrow(x, y, v) {
 }
 const NS = "http://www.w3.org/2000/svg";
 function tokenEl(p, i) {
-  const k = LCOL[p.slot], g = document.createElementNS(NS, "g"); g.classList.add("tok");
+  const k = lcol(p.slot), g = document.createElementNS(NS, "g"); g.classList.add("tok");
   g.innerHTML = `<circle class="halo" cy="-.2" r=".56"/><ellipse class="shade" cx=".1" cy=".02" rx=".42" ry=".19" fill="#000" opacity=".28"/><g class="lift"><g class="bob">${pawn(k)}</g></g><rect x="-.62" y="-1.3" width="1.24" height="1.75" fill="transparent"/>`;
   g.onclick = () => tapToken(p.id, i); $("toks").append(g); return g;
 }
@@ -109,7 +110,7 @@ function ludoChips() {
     box.textContent = "";
     for (const v of vs) {
       const p = at[v], c = el("div","corner" + v + " lchip"); box.append(c); if (!p) { c.classList.add("none"); continue; }
-      const on = S.turn === p.id && S.phase === "playing", mine = on && myTurn(), k = LCOL[p.slot];
+      const on = S.turn === p.id && S.phase === "playing", mine = on && myTurn(), k = lcol(p.slot);
       c.dataset.id = p.id; c.dataset.k = k; c.style.setProperty("--pc", C(k)); c.style.setProperty("--pd", TONE[k][2]); c.classList.toggle("turn", on);
       const w = el("div","who"); w.append(el("div","name", who(p.id)), el("small","", !p.on ? awayText(p) : mine ? (S.choosing ? "Pick a token" : "Tap to roll") : on ? (S.choosing ? "Choosing" : "Rolling") : `${p.places.filter(x => x === 56).length} of ${S.goal} home`));
       if (on) c.append(die, w); else c.append(avatar(p), w);
@@ -120,7 +121,7 @@ function ludoChips() {
   turnShown = S.turn;
 }
 function ludoStatus() {
-  const mine = myTurn(), playing = S.phase === "playing", k = LCOL[P(S.phase === "over" ? S.winner : S.turn).slot] || "R";
+  const mine = myTurn(), playing = S.phase === "playing", k = lcol(P(S.phase === "over" ? S.winner : S.turn).slot) || "R";
   document.body.dataset.s = k;
   for (const y of document.querySelectorAll(".yard")) y.classList.toggle("on", playing && +y.dataset.v === viewOf(P(S.turn).slot));
   const st = $("lstatus"), name = P(S.turn).name;
@@ -176,7 +177,7 @@ let ludoQueue = Promise.resolve(), ludoWaiting = 0;
 GAMES.ludo = {
   name: "Ludo", tagline: "Race your tokens home",
   art(box) { box.innerHTML = `<svg viewBox="-2.1 -1.75 4.2 4">${[["G",-.75,-.05,1.25],["B",.8,0,1.25],["R",-1.1,1.7,1.6],["Y",.95,1.75,1.6]].map(([k,x,y,z]) => `<g transform="translate(${x} ${y}) scale(${z})"><ellipse cx=".1" cy=".02" rx=".46" ry=".19" opacity=".3"/>${pawn(k)}</g>`).join("")}</svg>`; },
-  colour: (i,n) => LCOL[n === 2 ? i * 2 : i],
+  colour: (i,n) => LCOL[n === 2 ? i * 2 : i], seat: lcol,
   standard: {goal:1},
   options: [{key:"goal", title:"To win, bring home", list:[[1,"1 token"],[2,"2 tokens"],[4,"All 4"]], say: v => v === 4 ? "bring all 4 home" : `quick, bring ${v} home`}],
   how: ["Bring tokens home before anyone else: one in a quick game, all four in a full one. The host picks. Shorter games start with one token already out.",
@@ -186,7 +187,7 @@ GAMES.ludo = {
     "Go once around the board, then up your own colour. You need the exact number to get home, and getting home gives you another roll.",
     "When only one token can move, it moves by itself."],
   update(m, old, fresh) {
-    const key = m.round + JSON.stringify(m.order) + (m.local || m.you);
+    const key = m.round + JSON.stringify(m.order) + (m.local || m.you) + me.colour;
     // A move may arrive while the last one is still playing out, so they queue. After a long gap, jump to the present.
     ludoWaiting++;
     return ludoQueue = ludoQueue.catch(() => {}).then(async () => {
@@ -207,7 +208,7 @@ GAMES.ludo = {
   proof: {button: "Dice rolls", fill(box) {
     const t = el("table","rolls"), line = (head, cells, tag) => { const r = el("tr"); r.append(head, ...cells.map(c => el(tag, "", c))); t.append(r); return r; };
     line(el("td"), [1,2,3,4,5,6,"All"], "th");
-    for (const id of S.order) { const p = P(id); if (!p.rolls) continue; const h = el("th","who"); h.append(el("i"), el("span","",who(id))); line(h, [...p.rolls, p.rolls.reduce((a,b) => a + b, 0)], "td").style.setProperty("--pc", C(LCOL[p.slot])); }
+    for (const id of S.order) { const p = P(id); if (!p.rolls) continue; const h = el("th","who"); h.append(el("i"), el("span","",who(id))); line(h, [...p.rolls, p.rolls.reduce((a,b) => a + b, 0)], "td").style.setProperty("--pc", C(lcol(p.slot))); }
     box.append(t, el("p","mid","Every roll is random, with the same chances for every player: 1 in 6 for each number." + (S.game === "ludo" ? " The one exception is the roll after two sixes in a row, which is always 1 to 5, so sixes come up slightly less often." : "") + " In a short game the counts can still be uneven."));
   }},
   spot(id) { const c = document.querySelector(`.lchip[data-id="${id}"]`); return (c || $("die")).getBoundingClientRect(); },

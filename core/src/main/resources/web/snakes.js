@@ -63,7 +63,7 @@
     },
     start(m) {
       showDie(m.die || 6);
-      for (const [seat,id] of S.order.entries()) { const g = svgEl("g", $("smen"), `<ellipse cx=".1" cy=".02" rx=".42" ry=".19" fill="#000" opacity=".28"/><g class="lift">${pawn(COL4[P(id).slot])}</g>`); men.set(id, {g, seat, place:P(id).place}); }
+      for (const [seat,id] of S.order.entries()) { const g = svgEl("g", $("smen"), `<ellipse cx=".1" cy=".02" rx=".42" ry=".19" fill="#000" opacity=".28"/><g class="lift">${pawn(this.k(id))}</g>`); men.set(id, {g, seat, place:P(id).place}); }
       place();
     },
     sync() { if (S.die) showDie(S.die); for (const [id,m] of men) m.place = P(id).place; place(); },
