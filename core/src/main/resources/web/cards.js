@@ -209,7 +209,7 @@ GAMES.cards = {
     renderGame();
     if (from && m.events.length) animate(m.events, from);
     narrate(m.events);
-    if (pass) setTimeout(() => S && S.phase === "playing" && $("hand").classList.contains("shut") && modalKind !== "pass" && handOver(), fresh || calm ? 0 : 1100);
+    if (pass) setTimeout(() => S && S.phase === "playing" && $("hand").classList.contains("shut") && !modalKind && handOver(), fresh || calm ? 0 : 1100);
     if (!myTurn()) closeModal("pick");
   },
   rank: p => p.score * 1000 - (p.count || 0),
@@ -223,6 +223,7 @@ GAMES.cards = {
 function handOver() {
   sheet("pass", s => {
     const p = P(S.turn); s.append(avatar(p), el("h2","",`Pass the phone to ${p.name}`), el("p","mid","Everyone else, look away."),
-      btn("big",`I'm ${p.name}, show my cards`, () => { closeModal(); $("hand").classList.remove("shut"); }));
+      btn("big",`I'm ${p.name}, show my cards`, () => { closeModal(); $("hand").classList.remove("shut"); }),
+      btn("link","End the game", endSheet));
   }, true);
 }

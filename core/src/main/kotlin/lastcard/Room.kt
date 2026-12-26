@@ -13,6 +13,8 @@ const val REACTIONS = 6
 /** How long to wait for somebody who has already missed two turns. */
 private const val AWAY_TURN = 3_000L
 private val EMPTY = JsonObject(emptyMap())
+/** Set when the host means to end a game that is still being played. */
+private val JsonObject.stopping get() = (this["stop"] as? JsonPrimitive)?.booleanOrNull == true
 
 class Conn {
     val out = Channel<String>(64)
@@ -135,13 +137,13 @@ class Room(
             }
             "here" -> {} // any tap brings an away player back
             "leave" -> if (!p.host) unseat(p, "left")
-            "start" -> error = if (p.host) start() else "Only the host can start"
+            "start" -> error = if (p.host) { if (m.stopping) stop(); start() } else "Only the host can start"
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
             "solo" -> if (p.host && match == null) error = solo()
             "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
-            "lobby" -> if (p.host && !playing) { match = null; resetIfDone() }
+            "lobby" -> if (p.host && (!playing || m.stopping)) { stop(); resetIfDone() }
             "addBot" -> if (p.host && match == null) error = addBot()
             "remove" -> {
                 val target = players.find { it.id == m.str("id") }
@@ -172,6 +174,12 @@ class Room(
         match = null
         champion = null
         clearScores()
+    }
+
+    /** The host ends a game before it is won. Nobody scores, and seats that a bot was only minding are freed. */
+    private fun stop() {
+        match = null
+        players.removeAll { it.bot && !it.pureBot }
     }
 
     private fun start(): String? {

@@ -13,23 +13,10 @@ function spotOf(view, place, token) {
 }
 const viewOf = slot => { if (S.local) return slot; const m = S.players.find(p => p.id === S.you); return (slot - (m && m.slot != null ? m.slot : 0) + 4) % 4; };
 
-/* ---- light 3D. The board lies on a table seen slightly from the front; `see` turns a board point into a screen point. ---- */
+/* ---- the board is flat, seen straight from above, so every side of it is the same size ---- */
 const C = k => `var(--${k})`;
-const TILT = .42, FAR = 50;
-function see(x, y, z = 0) {
-  const v = y - 7.5, s = FAR / (FAR - v * Math.sin(TILT) - z * Math.cos(TILT));
-  return [7.5 + (x - 7.5) * s, 7.5 + (v * Math.cos(TILT) - z * Math.sin(TILT)) * s, s];
-}
-const pts = (list, z) => list.map(([x,y]) => see(x, y, z).slice(0,2).map(n => n.toFixed(3)).join(" ")).join("L");
-const box4 = (x,y,w,h) => [[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
-/* A flat shape at height z. The matching stroke rounds its corners. */
-const flat = (list, z, fill, round = .16, more = "") => `<path d="M${pts(list, z)}z" fill="${fill}" stroke="${fill}" stroke-width="${round*2}" stroke-linejoin="round" ${more}/>`;
-/* The same shape with thickness, from z0 up to z1. */
-function slab(x, y, w, h, z0, z1, top, side, round) {
-  const q = box4(x+round, y+round, w-round*2, h-round*2); let o = "";
-  for (let z = z0; z < z1; z += .16) o += flat(q, z, side, round);
-  return o + flat(q, z1, top, round);
-}
+const pts = list => list.map(p => p.map(n => n.toFixed(3)).join(" ")).join("L");
+const rect = (x, y, w, h, fill, round = .16) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${round}" fill="${fill}"/>`;
 const TONE = {R:["#ff8d80","#e4463f","#a3241f"], G:["#5fdba0","#23a067","#10693f"], Y:["#ffe07f","#f2b21d","#a87200"], B:["#86bcff","#2f7de0","#174d99"]};
 const DEFS = "<defs>" + LCOL.map(k => { const [a,b,c] = TONE[k]; return `<radialGradient id="ball${k}" cx=".36" cy=".3" r=".75"><stop offset="0" stop-color="${a}"/><stop offset=".5" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient><linearGradient id="body${k}"><stop offset="0" stop-color="${b}"/><stop offset=".32" stop-color="${a}"/><stop offset=".6" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`; }).join("") + "</defs>";
 /* Kept in one place that is never hidden: a gradient inside a hidden element does not paint. */
@@ -40,81 +27,76 @@ const pawn = k => `<path d="M-.38-.1C-.38.16.38.16.38-.1L.38-.17-.38-.17z" fill=
 let lt = null; // tokens on the board: key -> {g, place}
 let boardKey = "";
 function drawBoard() {
-  const PAPER = "#fff6e4", LINE = "#cdbfa3";
-  let h = slab(-.35, -.35, 15.7, 15.7, -1.1, -.06, PAPER, "#b7a684", .7);
+  const PAPER = "#fff6e4";
+  let h = rect(-.35, -.35, 15.7, 15.7, PAPER, .8);
   for (let v = 0; v < 4; v++) {
-    const k = LCOL[(v - viewOf(0) + 4) % 4], [light, mid, dark] = TONE[k], q = p => turned(p, v);
+    const k = LCOL[(v - viewOf(0) + 4) % 4], [light, mid] = TONE[k], q = p => turned(p, v);
     LSTEP.forEach((p,i) => {
-      const [x,y] = q(p); h += flat(box4(x+.13, y+.13, .74, .74), 0, i === 0 ? mid : "#eaddc3", .08);
+      const [x,y] = q(p); h += rect(x+.05, y+.05, .9, .9, i === 0 ? mid : "#eaddc3");
       if (i === 8) h += star(x+.5, y+.5, "none", "#a8977a");
       if (i === 0) h += arrow(x+.5, y+.5, v);
     });
-    for (let i = 0; i < 5; i++) { const [x,y] = q([7,13-i]); h += flat(box4(x+.13, y+.13, .74, .74), 0, mid, .08); }
+    for (let i = 0; i < 5; i++) { const [x,y] = q([7,13-i]); h += rect(x+.05, y+.05, .9, .9, mid); }
     const c = [[7.5,7.5], ...[[6.12,8.88],[8.88,8.88]].map(([x,y]) => { for (let i = 0; i < v; i++) [x,y] = [15-y, x]; return [x,y]; })];
-    h += flat(c, 0, mid, .05);
+    h += `<path d="M${pts(c)}z" fill="${mid}" stroke="${mid}" stroke-width=".1" stroke-linejoin="round"/>`;
     const [a,b] = q([2.5,11.5]);
-    h += `<g class="yard${S.players.some(p => p.slot != null && viewOf(p.slot) === v) ? "" : " empty"}" data-v="${v}">` + slab(a-2.35, b-2.35, 5.7, 5.7, 0, .5, mid, dark, .75) + `<path class="glow" d="M${pts(box4(a-1.6, b-1.6, 4.2, 4.2), .5)}z" fill="none" stroke="#fff" stroke-width="1.75" stroke-linejoin="round"/>` + flat(box4(a-.95, b-.95, 2.9, 2.9), .5, PAPER, .62);
-    for (const s of YARD) { const [x,y] = q(s), [X,Y,z] = see(x+.5, y+.5, .5); h += `<ellipse cx="${X}" cy="${Y}" rx="${.56*z}" ry="${.5*z}" fill="${light}" opacity=".55"/>`; }
+    h += `<g class="yard${S.players.some(p => p.slot != null && viewOf(p.slot) === v) ? "" : " empty"}" data-v="${v}">` + rect(a-2.35, b-2.35, 5.7, 5.7, mid, .75) + `<rect class="glow" x="${a-2.35}" y="${b-2.35}" width="5.7" height="5.7" rx=".75" fill="#fff"/>` + rect(a-1.57, b-1.57, 4.14, 4.14, PAPER, .62);
+    for (const s of YARD) { const [x,y] = q(s); h += `<circle cx="${x+.5}" cy="${y+.5}" r=".6" fill="${light}" opacity=".55"/>`; }
     h += "</g>";
   }
   $("board").innerHTML = h + '<g id="aims"></g><g id="toks"></g>'; lt = new Map();
 }
 function star(x, y, fill, line) {
   const p = [...Array(10)].map((_,i) => { const a = i * Math.PI / 5 - Math.PI / 2, d = i % 2 ? .15 : .33; return [x + Math.cos(a)*d, y + Math.sin(a)*d]; });
-  return `<path d="M${pts(p, 0)}z" fill="${fill}" stroke="${line}" stroke-width=".07" stroke-linejoin="round"/>`;
+  return `<path d="M${pts(p)}z" fill="${fill}" stroke="${line}" stroke-width=".07" stroke-linejoin="round"/>`;
 }
 /* Shows which way a token leaves its start square. */
 function arrow(x, y, v) {
   const p = [[-.2,.1],[0,-.18],[.2,.1]].map(([a,b]) => { for (let i = 0; i < v; i++) [a,b] = [-b,a]; return [x+a, y+b]; });
-  return `<path d="M${pts(p, 0)}" fill="none" stroke="#fff6e4" stroke-width=".14" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<path d="M${pts(p)}" fill="none" stroke="#fff6e4" stroke-width=".14" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 const NS = "http://www.w3.org/2000/svg";
 function tokenEl(p, i) {
   const k = LCOL[p.slot], g = document.createElementNS(NS, "g"); g.classList.add("tok");
-  g.innerHTML = `<ellipse class="halo" cy="-.02" rx=".6" ry=".5"/><ellipse class="shade" cx=".1" cy=".02" rx=".42" ry=".19" fill="#000" opacity=".28"/><g class="lift"><g class="bob">${pawn(k)}</g></g><rect x="-.62" y="-1.3" width="1.24" height="1.75" fill="transparent"/>`;
+  g.innerHTML = `<circle class="halo" cy="-.2" r=".56"/><ellipse class="shade" cx=".1" cy=".02" rx=".42" ry=".19" fill="#000" opacity=".28"/><g class="lift"><g class="bob">${pawn(k)}</g></g><rect x="-.62" y="-1.3" width="1.24" height="1.75" fill="transparent"/>`;
   g.onclick = () => tapToken(p.id, i); $("toks").append(g); return g;
 }
-const yardZ = place => place < 0 ? .5 : 0;
-const poseAt = (x, y, z, size) => { const [X,Y,s] = see(x, y, z); return `translate(${X.toFixed(3)}px,${Y.toFixed(3)}px) scale(${(s*size).toFixed(3)})`; };
+const poseOf = t => `translate(${t.px.toFixed(3)}px,${t.py.toFixed(3)}px) scale(${t.size})`;
 /* Where a token stands. Tokens sharing a square spread out and shrink a little so each stays visible. */
 function poses() {
   const groups = {};
   for (const t of lt.values()) { const [x,y] = spotOf(viewOf(t.slot), t.place, t.i); t.x = x + .5; t.y = y + .5; (groups[x.toFixed(1) + "," + y.toFixed(1)] ||= []).push(t); }
   for (const g of Object.values(groups)) g.forEach((t,n) => {
     const many = g.length > 1, a = n / g.length * 2 * Math.PI + .3, home = t.place === 56;
-    t.px = t.x + (many ? Math.cos(a)*.25 : 0); t.py = t.y + (many ? Math.sin(a)*.2 : 0) + .22; t.size = home ? .62 : many ? .84 : 1.12;
+    t.px = t.x + (many ? Math.cos(a)*.25 : 0); t.py = t.y + (many ? Math.sin(a)*.2 : 0) + (home ? .25 : .36); t.size = home ? .62 : many ? .8 : 1;
   });
 }
 function placeTokens() {
   poses();
-  for (const t of lt.values()) t.g.style.transform = poseAt(t.px, t.py, yardZ(t.place), t.size);
+  for (const t of lt.values()) t.g.style.transform = poseOf(t);
   sortTokens();
 }
 /* Nearer pawns cover the ones behind them. */
 function sortTokens() { const box = $("toks"), list = [...lt.values()].sort((a,b) => a.py - b.py); list.forEach((t,i) => { if (box.children[i] !== t.g) box.insertBefore(t.g, box.children[i] || null); }); }
 /* One hop to the token's new place. */
 function hop(t, ms, high = .55) {
-  const before = t.g.style.transform; poses(); const after = poseAt(t.px, t.py, yardZ(t.place), t.size); t.g.style.transform = after; sortTokens();
+  const before = t.g.style.transform; poses(); const after = poseOf(t); t.g.style.transform = after; sortTokens();
   if (calm) return;
   t.g.animate([{transform:before},{transform:after}], {duration:ms, easing:"linear"});
   t.g.querySelector(".lift").animate([{transform:"translateY(0)"},{transform:`translateY(${-high}px)`},{transform:"translateY(0)"}], {duration:ms, easing:"ease-in-out"});
 }
 const wait = ms => new Promise(r => setTimeout(r, calm ? 0 : ms));
 
-/* ---- dice: a real cube that travels to whoever's turn it is ---- */
-const PIPS = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-const TURN = {1:[0,0],2:[-90,0],3:[0,-90],4:[0,90],5:[90,0],6:[0,180]};
-let spin = 0;
-function makeDie() {
-  const c = el("div","cube");
-  for (let n = 1; n <= 6; n++) { const f = el("div","side s" + n); f.innerHTML = `<svg viewBox="0 0 30 30">${PIPS[n].map(i => `<circle cx="${7+i%3*8}" cy="${7+Math.floor(i/3)*8}" r="${n === 1 ? 4 : 2.9}"/>`).join("")}</svg>`; c.append(f); }
-  const tilt = el("div","tilt"); tilt.append(c); $("die").textContent = ""; $("die").append(tilt);
-}
+/* ---- dice: flat, and it travels to whoever's turn it is ---- */
+const PIPS = {1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+let tumble = 0;
+function pips(n) { $("die").innerHTML ||= '<svg viewBox="0 0 30 30"></svg>'; $("die").firstChild.innerHTML = PIPS[n].map(i => `<circle cx="${7+i%3*8}" cy="${7+Math.floor(i/3)*8}" r="${n === 1 ? 4 : 2.9}"${n === 1 ? ' class="one"' : ""}/>`).join(""); }
 function showDie(n, rolling) {
-  if (!$("die").firstChild) makeDie();
-  if (rolling) spin += 360;
-  const [x,y] = TURN[n] || TURN[6], c = document.querySelector("#die .cube");
-  c.style.transitionDuration = rolling && !calm ? "620ms" : "0ms"; c.style.transform = `rotateX(${x + spin}deg) rotateY(${y + spin * 2}deg)`;
+  clearInterval(tumble);
+  if (!rolling || calm) return pips(n);
+  // Quick faces while it spins, then the real one.
+  let left = 6, last = n;
+  tumble = setInterval(() => { if (!--left) { clearInterval(tumble); return pips(n); } last = last % 6 + 1; pips(last); }, 80);
 }
 
 /* ---- players: one panel at each corner of the board, in the player's colour ---- */
@@ -150,7 +132,7 @@ function ludoStatus() {
   const aims = $("aims"); let h = "";
   for (const t of lt.values()) {
     const can = mine && t.pid === S.you && S.moves.includes(t.i); t.g.classList.toggle("can", can);
-    if (can) { const [x,y] = spotOf(viewOf(t.slot), t.place < 0 ? 0 : t.place + S.die, t.i), [X,Y,s] = see(x+.5, y+.5); h += `<ellipse cx="${X}" cy="${Y}" rx="${.42*s}" ry="${.37*s}" fill="${TONE[k][1]}" fill-opacity=".25" stroke="${TONE[k][2]}" stroke-width=".09" stroke-dasharray=".22 .14"/>`; }
+    if (can) { const [x,y] = spotOf(viewOf(t.slot), t.place < 0 ? 0 : t.place + S.die, t.i); h += `<circle cx="${x+.5}" cy="${y+.5}" r=".4" fill="${TONE[k][1]}" fill-opacity=".25" stroke="${TONE[k][2]}" stroke-width=".09" stroke-dasharray=".22 .14"/>`; }
   }
   aims.innerHTML = h;
 }
@@ -166,7 +148,7 @@ async function ludoPlay(ev) {
     const w = who(e.player), you = isYou(e.player), t = lt.get(e.player + e.token);
     if (e.type === "roll") {
       $("die").classList.remove("go"); beep([180,240,200,260], "square", .03); showDie(e.n, true); const cap = document.querySelector(".lchip.turn small"); if (cap) cap.textContent = "Rolling";
-      if (!calm) $("die").querySelector(".tilt").animate([{transform:"translateY(0) rotateX(-22deg) rotateY(24deg)"},{transform:"translateY(-26px) rotateX(-22deg) rotateY(24deg)",offset:.4},{transform:"translateY(0) rotateX(-22deg) rotateY(24deg)"}], {duration:620, easing:"ease-in-out"});
+      if (!calm) $("die").firstChild.animate([{transform:"none"},{transform:"scale(1.25) rotate(220deg)",offset:.45},{transform:"rotate(360deg)"}], {duration:620, easing:"ease-in-out"});
       await wait(640); note(`${w} rolled ${e.n}`); if (cap) cap.textContent = `Rolled ${e.n}`; await wait(260);
     }
     if (e.type === "stuck") { note(`${w} rolled ${ev[0].n}, no move`); await wait(550); }
@@ -211,7 +193,7 @@ GAMES.ludo = {
       if (S === null || S.game !== "ludo" || $("game").hidden) return;
       if (key !== boardKey || !lt) { boardKey = key; turnShown = ""; showDie(m.die || 6); drawBoard(); for (const p of S.players) if (p.places) p.places = p.places.slice(); syncTokens(); ludoChips(); ludoStatus(); }
       if (m.events.length && ludoWaiting < 3 && !document.hidden) await ludoPlay(m.events);
-      if (S === null || S.game !== "ludo" || ludoWaiting) return;
+      if (S === null || S.game !== "ludo" || ludoWaiting || S.phase === "lobby") return;
       showDie(S.die || 6);
       syncTokens(); ludoChips(); ludoStatus();
     }).catch(e => { if (S) throw e; }); // the table closed while a token was still moving
