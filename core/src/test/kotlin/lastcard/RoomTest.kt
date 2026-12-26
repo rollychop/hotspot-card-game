@@ -29,4 +29,19 @@ class RoomTest {
         }
         scope.cancel()
     }
+
+    @Test fun onlyTheHostTurnsMoveHintsOn() = runBlocking {
+        val scope = CoroutineScope(Job())
+        val room = Room(scope, "secret", { emptyList() })
+        val a = Conn(); val b = Conn()
+        val host = room.hello(a, "token-host", "Host", "secret", 0, null)!!
+        val guest = room.hello(b, "token-guest", "Guest", null, 1, null)!!
+        room.handle(host, say("t" to "start"))
+        assertEquals("false", last(b).text("hints"))
+        room.handle(guest, say("t" to "hints", "on" to true))
+        assertEquals("false", last(b).text("hints"))
+        room.handle(host, say("t" to "hints", "on" to true))
+        last(b).let { assertEquals("true", it.text("hints")); assertEquals("playing", it.text("phase")) }
+        scope.cancel()
+    }
 }

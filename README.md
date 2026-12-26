@@ -16,6 +16,8 @@ Every game has three ways to play: with friends on their own phones, **Pass and 
 3. Friends scan the QR code. If the page won't open, they should turn off mobile data.
 4. The host starts the game. Add bots to fill seats.
 
+**Move hints**, which point out the cards or tokens that can be played, are off by default. The host can turn them on for the whole table in Settings or House rules. Settings also has sound and vibration.
+
 The game ends when the host closes the table. A player who loses connection keeps their seat, and a bot moves for them until they return.
 
 ## How it's built

@@ -26,6 +26,10 @@ if (!token) { token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b
 const me = { name: hash.get("name") || store.get("name") || "", face: +(hash.get("face") || store.get("face") || Math.floor(Math.random() * FACE.length)) };
 const saveMe = () => { store.set("name", me.name); store.set("face", me.face); };
 
+/* Move hints point out the cards and tokens that can be played. Off unless the host turns them on, and then for the whole table. */
+const hintsOn = () => S ? S.hints : store.get("hints") === "1";
+function setHints(on) { store.set("hints", on ? "1" : "0"); if (S) { S.hints = on; send({t:"hints", on}); } }
+
 /* ---- connection ---- */
 let ws, S = null, lastSeen = 0, stopped = true, retry = 0, sayName = "";
 let opening = null; // the host picked {game, solo} and is waiting for a seat
@@ -54,7 +58,7 @@ $("endhome").onclick = goHome;
 function receive(m) {
   if (m.t === "state") return update(m);
   if (m.t === "react") return floatReaction(m);
-  if (m.t === "toast") { toast(m.text); if (S && S.phase === "playing") GAMES[S.game].refuse(); return; }
+  if (m.t === "toast") { refuseTap(m.text); if (S && S.phase === "playing") GAMES[S.game].refuse(); return; }
   if (m.t === "needName") {
     S = null;
     if (secret) { if (opening && me.name) { sayName = me.name; hello(); } else showHome(); }
@@ -103,10 +107,23 @@ function showHome() {
     const t = btn("tile " + id, null, () => chooseHow(id)); const r = rec[id];
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
-  $("soundBtn").textContent = muted ? "Sound is off" : "Sound is on";
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
 }
-$("soundBtn").onclick = () => { setMuted(!muted); showHome(); };
+$("settingsBtn").onclick = settings;
+/* An on/off switch with a line that explains it. */
+function toggle(title, text, on, set) {
+  const b = btn("toggle", null, () => { on = !on; b.setAttribute("aria-checked", on); set(on); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", on);
+  const w = el("span"); w.append(el("b","",title), el("small","",text)); b.append(w, el("i")); return b;
+}
+const hintsToggle = () => toggle("Move hints", "Point out the cards or tokens that can be played, for everyone", hintsOn(), setHints);
+function settings() {
+  sheet("info", s => {
+    s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
+    if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
+    if (!S || S.host) s.append(hintsToggle());
+    s.append(btn("big","Done", dismiss));
+  });
+}
 $("privacyBtn").onclick = () => App.privacy();
 const mode = (icon, title, text, f, cls = "") => { const b = btn("mode " + cls, null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); return b; };
 function chooseHow(game) {
@@ -186,7 +203,15 @@ function beep(notes, type="triangle", vol=.12) {
   notes.forEach((f,i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i*.09; o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+.16); o.connect(g).connect(ac.destination); o.start(t); o.stop(t+.17); });
 }
-const buzz = p => { if (!muted && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+/* Vibration: a tick for each tap, and a pattern for what happens to you. iPhone browsers have none. */
+let still = store.get("still") === "1";
+function setStill(v) { still = v; store.set("still", v ? "1" : "0"); }
+const buzz = p => { if (!still && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+const TICK = 12;
+document.addEventListener("click", e => { if (e.target.closest("button,[role=button]")) buzz(TICK); }, true);
+/* In pass and play everyone feels the same phone. */
+const feels = id => S.local || id === S.you;
+function refuseTap(t) { toast(t); buzz([25,50,25]); }
 
 /* ---- state ---- */
 const P = id => S.players.find(p => p.id === id) || {name:"Someone", face:0};
@@ -199,7 +224,7 @@ function update(m) {
   const old = S; S = m;
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
-    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
+    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
     hideLobbyUntil = o.solo || o.people ? Date.now() + 1500 : 0;
   }
   opening = null;
@@ -255,6 +280,7 @@ let inviteKey = "";
 const LEVEL = {0:"easy", 1:"normal", 2:"sharp"};
 function ruleSummary() {
   const g = GAMES[S.game], r = S.rules, on = g.options.map(o => o.on ? r[o.key] && o.short : o.say(r[o.key])).filter(Boolean);
+  if (S.hints) on.push("move hints");
   if (r.timer) on.push(r.timer + " seconds a turn");
   if (S.players.some(p => p.bot)) on.push(LEVEL[r.level] + " bots");
   return on.join(", ");
@@ -319,10 +345,9 @@ function houseRules(game, back) {
     s.append(el("h2","","House rules"));
     const choice = (title, key, list) => { const w = el("div","opt"); w.append(el("b","",title)); const seg = el("div","seg");
       const draw = () => { seg.textContent = ""; for (const [v,t] of list) { const b = btn("", t, () => { r[key] = v; draw(); save(); }); b.setAttribute("aria-pressed", r[key] === v); seg.append(b); } }; draw(); w.append(seg); s.append(w); };
-    for (const o of g.options) if (o.on) {
-      const b = btn("toggle", null, () => { r[o.key] = !r[o.key]; b.setAttribute("aria-checked", r[o.key]); save(); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", !!r[o.key]);
-      const w = el("span"); w.append(el("b","",o.title), el("small","",o.on)); b.append(w, el("i")); s.append(b);
-    } else choice(o.title, o.key, o.list);
+    for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(); }));
+    else choice(o.title, o.key, o.list);
+    s.append(hintsToggle());
     if (!back) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
     if (!back) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
     s.append(btn("big","Done", () => back ? back() : closeModal()));
@@ -347,7 +372,7 @@ function menu() {
   sheet("menu", s => {
     s.append(el("h2","","Menu"), btn("soft","How to play", () => how(S.game)));
     if (!S.solo) s.append(btn("soft","Invite friends", () => sheet("info", x => { x.append(el("h2","","Invite friends")); const i = el("div","invite"); inviteBox(i); x.append(i, el("p","mid","Anyone who joins now plays from the next round."), btn("big","Done", dismiss)); })));
-    s.append(btn("soft", muted ? "Turn sound on" : "Turn sound off", () => { setMuted(!muted); menu(); }));
+    s.append(btn("soft","Settings", settings));
     if (S.host && !S.local) for (const p of S.players) if (!p.bot && !p.host) s.append(btn("soft",`Let a bot play for ${p.name}`, () => { closeModal(); send({t:"remove", id:p.id}); }));
     s.append(btn("big","Back to the game", dismiss));
   });

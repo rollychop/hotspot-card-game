@@ -131,7 +131,7 @@ function ludoStatus() {
   const d = $("die"); d.classList.toggle("go", mine && !S.choosing); d.disabled = !mine || S.choosing;
   const aims = $("aims"); let h = "";
   for (const t of lt.values()) {
-    const can = mine && t.pid === S.you && S.moves.includes(t.i); t.g.classList.toggle("can", can);
+    const can = S.hints && mine && t.pid === S.you && S.moves.includes(t.i); t.g.classList.toggle("can", can);
     if (can) { const [x,y] = spotOf(viewOf(t.slot), t.place < 0 ? 0 : t.place + S.die, t.i); h += `<circle cx="${x+.5}" cy="${y+.5}" r=".4" fill="${TONE[k][1]}" fill-opacity=".25" stroke="${TONE[k][2]}" stroke-width=".09" stroke-dasharray=".22 .14"/>`; }
   }
   aims.innerHTML = h;
@@ -147,6 +147,7 @@ async function ludoPlay(ev) {
   for (const e of ev) {
     const w = who(e.player), you = isYou(e.player), t = lt.get(e.player + e.token);
     if (e.type === "roll") {
+      if (feels(e.player)) buzz([15,65,15,65,15,65,15,65,15,65,15,90,45]); // rattles, then lands with the dice
       $("die").classList.remove("go"); beep([180,240,200,260], "square", .03); showDie(e.n, true); const cap = document.querySelector(".lchip.turn small"); if (cap) cap.textContent = "Rolling";
       if (!calm) $("die").firstChild.animate([{transform:"none"},{transform:"scale(1.25) rotate(220deg)",offset:.45},{transform:"rotate(360deg)"}], {duration:620, easing:"ease-in-out"});
       await wait(640); note(`${w} rolled ${e.n}`); if (cap) cap.textContent = `Rolled ${e.n}`; await wait(260);
@@ -154,21 +155,21 @@ async function ludoPlay(ev) {
     if (e.type === "stuck") { note(`${w} rolled ${ev[0].n}, no move`); await wait(550); }
     if (e.type === "sixes") { note(`Three sixes in a row, ${you ? "you lose your" : w + " loses the"} turn`); await wait(900); }
     if (e.type === "move" && t) {
-      if (e.from < 0) { t.place = 0; hop(t, 300, 1); beep([400,600]); await wait(320); }
-      else for (let p = e.from + 1; p <= e.to; p++) { t.place = p; hop(t, 170); beep([320 + p*6], "sine", .1); await wait(180); }
+      if (e.from < 0) { t.place = 0; hop(t, 300, 1); beep([400,600]); if (feels(e.player)) buzz(30); await wait(320); }
+      else for (let p = e.from + 1; p <= e.to; p++) { t.place = p; hop(t, 170); beep([320 + p*6], "sine", .1); if (feels(e.player)) buzz(TICK); await wait(180); }
     }
-    if (e.type === "hit" && t) { t.place = -1; hop(t, 420, 2); beep([300,200,120], "sawtooth", .06); if (you) { shout("Sent back!"); buzz([80,50,80]); } note(`${w} ${you ? "go" : "goes"} back to the yard`); await wait(520); }
-    if (e.type === "home") { shout(you ? "Home!" : `${w} is home!`); beep([523,659,784]); await wait(400); }
-    if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); }
+    if (e.type === "hit" && t) { t.place = -1; hop(t, 420, 2); beep([300,200,120], "sawtooth", .06); if (you) { shout("Sent back!"); } if (feels(e.player)) buzz([80,50,80]); note(`${w} ${you ? "go" : "goes"} back to the yard`); await wait(520); }
+    if (e.type === "home") { shout(you ? "Home!" : `${w} is home!`); beep([523,659,784]); if (feels(e.player)) buzz([40,50,90]); await wait(400); }
+    if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); if (feels(e.player)) buzz([60,60,60,60,200]); }
   }
 }
 function tapToken(pid, i) {
   if (!myTurn()) return;
-  if (!S.choosing) return toast("Roll the dice first");
+  if (!S.choosing) return refuseTap("Roll the dice first");
   // Rivals and stacked tokens can cover each other, so take any movable token on the same square.
   const hit = lt.get(pid + i), at = [...lt.values()].filter(t => t.pid === S.you && S.moves.includes(t.i));
   const t = at.find(t => t === hit) || at.find(t => Math.hypot(t.x - hit.x, t.y - hit.y) < .3);
-  if (t) send({t:"move", token:t.i}); else if (pid === S.you) toast(`That token can't move ${S.die}`);
+  if (t) { buzz(TICK); send({t:"move", token:t.i}); } else if (pid === S.you) refuseTap(`That token can't move ${S.die}`);
 }
 $("die").onclick = () => { $("die").disabled = true; send({t:"roll"}); };
 

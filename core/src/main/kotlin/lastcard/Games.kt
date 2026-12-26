@@ -104,6 +104,7 @@ class CardMatch(private val r: Round) : Match {
             put("canPass", mine && r.drawn != null)
             put("canDraw", mine && r.drawn == null)
             put("canCall", r.canCall(me))
+            put("called", me in r.called)
         }
         Unit
     }

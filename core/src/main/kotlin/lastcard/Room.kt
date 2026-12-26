@@ -60,6 +60,8 @@ class Room(
     private var solo = false
     /** Pass and play: everybody shares the host's phone, so the host's taps count for whoever's turn it is. */
     private var local = false
+    /** Whether screens point out what can be played. The host decides for the whole table, so nobody has an edge. */
+    private var hints = false
     private var nextId = 1
     private var urls = joinUrls()
     private var autoJob: Job? = null
@@ -140,6 +142,7 @@ class Room(
             "start" -> error = if (p.host) { if (m.stopping) stop(); start() } else "Only the host can start"
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
+            "hints" -> if (p.host) hints = m.flag("on")
             "solo" -> if (p.host && match == null) error = solo()
             "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
@@ -236,7 +239,7 @@ class Room(
     private fun close() {
         for (p in players) p.conn?.let { it.send(msg(if (p.host) "home" else "closed")); if (!p.host) it.out.close() }
         players.clear()
-        match = null; roundNumber = 0; champion = null; solo = false; local = false
+        match = null; roundNumber = 0; champion = null; solo = false; local = false; hints = false
         onTable(null)
         scheduleAuto()
     }
@@ -309,7 +312,7 @@ class Room(
         put("t", "state"); put("game", kind.id)
         put("phase", if (m == null) "lobby" else if (over) "over" else "playing")
         put("you", viewer); put("host", me.host); put("local", local); put("round", roundNumber)
-        put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion)
+        put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion); put("hints", hints)
         put("rules", rules.getValue(kind))
         putJsonArray("urls") { urls.forEach { add(it) } }
         putJsonArray("players") {

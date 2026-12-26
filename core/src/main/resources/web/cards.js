@@ -21,18 +21,18 @@ function narrate(ev) {
   let t = "";
   for (const e of ev) {
     const w = e.player && who(e.player), you = isYou(e.player);
-    if (e.type === "play") { t = `${w} played ${(NAMES[e.card.s] ? NAMES[e.card.s] + " " : "") + (KIND[e.card.k] || e.card.k)}`; beep([300], "sine", .2); }
-    if (e.type === "skip") { t += you ? ", you're skipped" : `, ${w} is skipped`; if (you) shout("Skipped!"); }
+    if (e.type === "play") { t = `${w} played ${(NAMES[e.card.s] ? NAMES[e.card.s] + " " : "") + (KIND[e.card.k] || e.card.k)}`; beep([300], "sine", .2); if (feels(e.player)) buzz(25); }
+    if (e.type === "skip") { t += you ? ", you're skipped" : `, ${w} is skipped`; if (you) shout("Skipped!"); if (feels(e.player)) buzz([40,60,40]); }
     if (e.type === "reverse" && S.order.length > 2) t += ", play turns around";
     if (e.type === "draw") { t = `${w} drew ${e.count > 1 ? e.count + " cards" : "a card"}` + (you && !S.canPass ? (e.count > 1 ? "" : " that can't be played") : ""); beep([220], "sine", .12); }
-    if (e.type === "penalty") { t += `${t ? ", " : ""}${w} ${you ? "draw" : "draws"} ${e.count}`; if (you) { shout("+" + e.count); beep([200,150], "sawtooth", .07); buzz([80,50,80]); } }
-    if (e.type === "call") { shout("Last card!"); t = `${w} ${you ? "have" : "has"} one card left`; beep([660,880,1100]); }
+    if (e.type === "penalty") { t += `${t ? ", " : ""}${w} ${you ? "draw" : "draws"} ${e.count}`; if (you) { shout("+" + e.count); beep([200,150], "sawtooth", .07); } if (feels(e.player)) buzz([80,50,80]); }
+    if (e.type === "call") { shout("Last card!"); t = `${w} ${you ? "have" : "has"} one card left`; beep([660,880,1100]); buzz([30,40,60]); }
     if (e.type === "caught") { t = `${who(e.by)} caught ${you ? "you" : w} not calling`; }
     if (e.type === "shuffle") t += (t ? ", " : "") + "pile reshuffled";
     if (e.type === "swap") { const o = isYou(e.by); t = you || o ? `You and ${you ? P(e.by).name : w} swapped hands` : `${w} and ${P(e.by).name} swapped hands`; if (you || o) shout("Swap!"); }
     if (e.type === "rotate") { t += ", every hand moves along"; shout("Pass it on!"); }
     if (e.type === "deal") t = isYou(S.turn) ? "Cards are dealt, you start" : `Cards are dealt, ${P(S.turn).name} starts`;
-    if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); }
+    if (e.type === "win") { shout(you ? "You win!" : w + " wins!"); beep(you ? [523,659,784,1046] : [392,330]); if (feels(e.player)) buzz([60,60,60,60,200]); }
   }
   if (t) say(t);
 }
@@ -59,7 +59,8 @@ function renderGame() {
   pile.lastChild.textContent = S.pending ? "Draw " + S.pending : "Draw";
   const mine = S.turn === S.you && S.phase === "playing";
   const can = mine && S.hand && S.hand.some(c => c.ok);
-  pile.classList.toggle("go", !!(S.canDraw && (!can || S.pending)));
+  // Without hints, nothing on screen may give away whether a card fits.
+  pile.classList.toggle("go", !!(S.canDraw && (S.pending || (S.hints && !can))));
   const d = $("disc"); d.textContent = ""; const top = card(S.top); top.style.transform = `rotate(${S.top.id * 37 % 11 - 5}deg)`;
   d.append(top); const sn = el("div","", S.top.s === "W" ? "Colour: " + NAMES[S.suit] : NAMES[S.suit]); sn.id = "suitname"; d.append(sn);
 
@@ -67,10 +68,10 @@ function renderGame() {
   let head, sub;
   if (!S.hand) { head = "Round in progress"; sub = "You're watching this one and play next"; }
   else if (S.phase === "over") { head = who(S.winner) + (isYou(S.winner) ? " win!" : " wins!"); sub = ""; }
-  else if (mine) { head = S.local ? P(S.you).name + "'s turn" : "Your turn"; sub = S.pending ? (can ? `Stack another ${S.top.k}, or draw ${S.pending}` : `Tap Draw to take ${S.pending}`) : S.canPass ? "Play the card you drew, or keep it" : can ? "Match the colour or symbol" : "Nothing fits, tap Draw"; }
+  else if (mine) { head = S.local ? P(S.you).name + "'s turn" : "Your turn"; sub = S.pending ? (can || !S.hints ? `Stack another ${S.top.k}, or draw ${S.pending}` : `Tap Draw to take ${S.pending}`) : S.canPass ? "Play the card you drew, or keep it" : !S.hints ? "Match the colour or symbol, or draw" : can ? "Match the colour or symbol" : "Nothing fits, tap Draw"; }
   else { head = P(S.turn).name + "'s turn"; sub = P(S.turn).on ? "" : "Away, a bot will move for them soon"; }
   st.append(head); if (sub) st.append(el("small","",sub));
-  $("bpass").hidden = !S.canPass; $("bcall").hidden = !S.canCall;
+  $("bpass").hidden = !S.canPass; $("bcall").hidden = !(S.canCall || (!S.hints && mine && S.hand.length === 2 && !S.called));
   const ex = S.hand && S.phase === "playing" && S.players.find(p => p.exposed && p.id !== S.you);
   $("bcatch").hidden = !ex; if (ex) $("bcatch").textContent = `Catch ${ex.name}!`;
   $("act").classList.toggle("busy", [...$("btns").children].filter(b => !b.hidden).length > 1);
@@ -87,6 +88,7 @@ function renderHand() {
   const box = $("hand"), hand = (S.hand || []).slice().sort((a,b) => SO[a.s]-SO[b.s] || a.k.localeCompare(b.k) || a.id-b.id);
   const mine = S.turn === S.you && S.phase === "playing";
   box.classList.toggle("mine", mine); box.classList.toggle("wait", !mine);
+  const show = S.hints || S.canPass; // the card you just drew always stands out
   const em = parseFloat(getComputedStyle(box).fontSize), cw = 4.6*em, ch = 6.9*em, W = box.clientWidth - 24, minStep = 2.05*em;
   const per = Math.max(2, Math.floor((W - cw) / minStep) + 1);
   const rows = Math.max(1, Math.ceil(hand.length / per)), perRow = Math.ceil(hand.length / rows), rowH = Math.min(2.9*em, rows > 3 ? 2.2*em : 99);
@@ -99,8 +101,8 @@ function renderHand() {
       e.onclick = () => tap(c.id); e.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); tap(c.id); } }; }
     const r = Math.floor(i / perRow), col = i % perRow, cnt = Math.min(perRow, hand.length - r*perRow);
     const step = cnt > 1 ? Math.min(cw + 6, (W - cw)/(cnt-1)) : 0, x0 = (box.clientWidth - (cw + step*(cnt-1)))/2;
-    e.style.zIndex = i; e.classList.toggle("no", !c.ok);
-    e.style.transform = `translate(${x0 + col*step}px,${12 + r*rowH - (mine && c.ok ? 10 : 0)}px)`;
+    e.style.zIndex = i; e.classList.toggle("no", show && !c.ok);
+    e.style.transform = `translate(${x0 + col*step}px,${12 + r*rowH - (mine && show && c.ok ? 10 : 0)}px)`;
   });
   for (const [id,e] of handEls) if (!seen.has(id)) { e.remove(); handEls.delete(id); }
 }
@@ -109,22 +111,22 @@ addEventListener("resize", () => { if (S && S.game === "cards" && !$("game").hid
 function tap(id) {
   if (!S || $("hand").classList.contains("shut") || S.phase !== "playing") return;
   const c = (S.hand || []).find(x => x.id === id); if (!c) return;
-  if (S.turn !== S.you) return toast(`Wait, it's ${P(S.turn).name}'s turn`);
+  if (S.turn !== S.you) return refuseTap(`Wait, it's ${P(S.turn).name}'s turn`);
   if (!c.ok) {
-    if (S.canPass) return toast("Play the card you drew, or keep it");
-    if (S.pending) return toast(`Stack another ${S.top.k}, or draw ${S.pending}`);
-    if (c.k === "+4") return toast(`+4 works only when you have no ${NAMES[S.suit].toLowerCase()} cards`);
-    return toast(`You need ${NAMES[S.suit].toLowerCase()}` + (S.top.s === "W" ? "" : ` or another ${KIND[S.top.k] || S.top.k}`));
+    if (S.canPass) return refuseTap("Play the card you drew, or keep it");
+    if (S.pending) return refuseTap(`Stack another ${S.top.k}, or draw ${S.pending}`);
+    if (c.k === "+4") return refuseTap(`+4 works only when you have no ${NAMES[S.suit].toLowerCase()} cards`);
+    return refuseTap(`You need ${NAMES[S.suit].toLowerCase()}` + (S.top.s === "W" ? "" : ` or another ${KIND[S.top.k] || S.top.k}`));
   }
   if (c.s === "W") return pickSuit(c);
   if (c.k === "7" && S.rules.sevenZero && S.hand.length > 1 && S.order.length > 2) return pickPartner(c);
   send({t:"play", card:id});
 }
 $("pile").onclick = () => {
-  if (S.canDraw) send({t:"draw"}); else if (S.canPass) toast("You already drew. Play that card or keep it"); else if (S.phase === "playing") toast(`Wait, it's ${P(S.turn).name}'s turn`);
+  if (S.canDraw) send({t:"draw"}); else if (S.canPass) refuseTap("You already drew. Play that card or keep it"); else if (S.phase === "playing") refuseTap(`Wait, it's ${P(S.turn).name}'s turn`);
 };
 $("bpass").onclick = () => send({t:"pass"});
-$("bcall").onclick = () => send({t:"call"});
+$("bcall").onclick = () => S.canCall ? send({t:"call"}) : refuseTap("No card you can play yet, so draw first");
 $("bcatch").onclick = () => send({t:"catch"});
 
 /* ---- card movement ---- */
