@@ -175,7 +175,7 @@ function notices() {
   sheet("notices", s => {
     const n = JSON.parse(App.notices());
     s.append(el("h2","","Notifications"));
-    if (!n.allowed) s.append(el("p","mid","Your phone is blocking notifications from " + APP + "."), btn("big","Allow notifications", () => App.allowNotices()));
+    if (!n.allowed) s.append(el("p","mid","Notifications are off for " + APP + "."), btn("big","Allow notifications", () => App.allowNotices()));
     let group = "";
     for (const x of n.list) {
       if (x.group !== group) s.append(el("h3","", group = x.group));
