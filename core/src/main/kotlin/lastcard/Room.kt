@@ -131,7 +131,7 @@ class Room(
     suspend fun handle(p: Player, m: JsonObject) = lock.withLock {
         if (p !in players) return@withLock
         p.missed = 0
-        val playing = match?.let { it.winner == null } ?: false
+        val playing = match?.let { !it.over } ?: false
         var error: String? = null
         when (m.str("t")) {
             "react" -> { react(p, m.int("e") ?: -1); return@withLock }
@@ -189,7 +189,7 @@ class Room(
     }
 
     private fun start(): String? {
-        if (match != null && match!!.winner == null) return null
+        if (match != null && !match!!.over) return null
         // Seats that a bot was only minding are freed between rounds.
         if (match != null) players.removeAll { it.bot && !it.pureBot }
         if (players.size < 2) return "You need at least 2 players. Add a bot to try it out"
@@ -218,7 +218,7 @@ class Room(
     private fun solo(): String? {
         solo = true
         onTable(null)
-        while (players.size < 4) addBot()
+        while (players.size <= kind.bots) addBot()
         return start()
     }
 
@@ -265,7 +265,7 @@ class Room(
     private fun unseat(p: Player, why: String) {
         p.conn?.let { it.send(msg(why)); it.out.close() }
         p.conn = null
-        val playing = match?.let { it.winner == null && p.id in it.players } ?: false
+        val playing = match?.let { !it.over && p.id in it.players } ?: false
         if (playing) p.bot = true else players -= p
     }
 
@@ -284,7 +284,7 @@ class Room(
     /** Moves for bots, for people whose phone dropped off and for anyone out of time, so the table never gets stuck. */
     private fun scheduleAuto() {
         val m = match
-        val p = m?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
+        val p = m?.takeIf { !it.over }?.let { x -> players.find { it.id == x.current } }
         val limit = if (local) 0 else rules.getValue(kind).int("timer") ?: 0
         val key = if (p == null || (!p.bot && p.connected && limit == 0)) "" else "$roundNumber/${m.actions}/${p.id}/${p.bot}/${p.connected}/${p.here}"
         if (key == autoKey) return
@@ -310,7 +310,7 @@ class Room(
 
     private fun view(me: Player, events: List<JsonObject>) = buildJsonObject {
         val m = match
-        val over = m?.winner != null
+        val over = m?.over == true
         val viewer = if (local && m != null) m.current else me.id
         put("t", "state"); put("game", kind.id)
         put("phase", if (m == null) "lobby" else if (over) "over" else "playing")
@@ -328,7 +328,7 @@ class Room(
         }
         if (m != null) {
             putJsonArray("order") { m.players.forEach { add(it) } }
-            put("turn", m.current); put("winner", m.winner); put("gained", if (over) gained else 0)
+            put("turn", m.current); put("winner", m.winner); put("gained", if (m.winner != null) gained else 0)
             if (deadline > 0) put("left", (deadline - System.currentTimeMillis()).coerceAtLeast(0))
             m.view(this, viewer)
         }

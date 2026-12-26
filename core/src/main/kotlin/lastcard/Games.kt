@@ -8,6 +8,8 @@ interface Match {
     val players: List<String>
     val current: String
     val winner: String?
+    /** Finished. Some games can end in a draw, with no [winner]. */
+    val over: Boolean get() = winner != null
     /** Changes with every move, so timers know the game moved on. */
     val actions: Int
     /** What winning this round adds to the score. */
@@ -26,8 +28,8 @@ interface Match {
     fun seat(out: JsonObjectBuilder, player: String)
 }
 
-/** [max] is how many can play at once; the rest of the table watches. */
-enum class GameKind(val id: String, val max: Int) {
+/** [max] is how many can play at once; the rest of the table watches. [bots] is how many you meet in practice. */
+enum class GameKind(val id: String, val max: Int, val bots: Int = 3) {
     CARDS("cards", 6) {
         override fun tidy(m: JsonObject) = buildJsonObject {
             put("stack", m.flag("stack")); put("drawUntil", m.flag("drawUntil")); put("sevenZero", m.flag("sevenZero"))
@@ -47,6 +49,28 @@ enum class GameKind(val id: String, val max: Int) {
 
         override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) =
             LudoMatch(Ludo(players, rng, first, rules.int("goal")!!))
+    },
+    SNAKES("snakes", 4) {
+        override fun tidy(m: JsonObject) = buildJsonObject {
+            put("exact", m.pick("exact", 1, 0)); put("six", m.pick("six", 1, 0)); put("timer", m.pick("timer", 20, 0, 40))
+        }
+
+        override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) =
+            Snakes(players, rng, first, rules.int("exact") == 1, rules.int("six") == 1)
+    },
+    DOTS("dots", 4) {
+        override fun tidy(m: JsonObject) = buildJsonObject {
+            put("size", m.pick("size", 5, 4, 6)); put("timer", m.pick("timer", 20, 0, 40)); put("level", m.pick("level", 1, 0, 2))
+        }
+
+        override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) = Dots(players, first, rules.int("size")!!)
+    },
+    FOUR("four", 4, bots = 1) {
+        override fun tidy(m: JsonObject) = buildJsonObject {
+            put("timer", m.pick("timer", 20, 0, 40)); put("level", m.pick("level", 1, 0, 2))
+        }
+
+        override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) = Four(players, first)
     };
 
     /** Keeps only settings this game knows, with safe values. */

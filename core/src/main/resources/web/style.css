@@ -195,7 +195,7 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .conf{position:fixed;top:0;width:16px;height:16px;z-index:45;pointer-events:none}.conf svg{display:block}
 
 /* ludo */
-#ludo{align-items:center;justify-content:center;padding:0 10px 10px;gap:8px}
+#ludo,.bplay{align-items:center;justify-content:center;padding:0 10px 10px;gap:8px}
 #boardbox{width:min(100%,calc(100vh - 270px),620px);aspect-ratio:1}
 #board{width:100%;height:100%;display:block;overflow:visible}
 .tok .halo{fill:none}
@@ -214,16 +214,24 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .lchip.turn .name{font-size:19px;font-weight:800}.lchip.turn small{color:inherit;font-size:14.5px;font-weight:700}
 .lchip.turn[data-k=Y]{color:#3a2600}
 .corner2,.corner3{flex-direction:row-reverse;text-align:right}
-#lact{width:100%;text-align:center;min-height:40px;padding-top:8px}
-#lstatus{font-size:20px;font-weight:800;line-height:1.2;text-wrap:balance}
+#lact,.bstat{width:100%;text-align:center;min-height:40px;padding-top:8px}
+#lstatus,.bstat{font-size:20px;font-weight:800;line-height:1.2;text-wrap:balance}
 #die{flex:none;width:62px;height:62px;padding:7px;border-radius:18px;background:#0000002e}
 #die:disabled{cursor:default}
 #die svg{display:block;width:100%;height:100%;border-radius:11px;background:#fff6e4;fill:var(--ink)}
 #die .one{fill:var(--R)}
 #die.go{background:#fff;animation:ready .7s infinite alternate ease-in-out}#die.go svg{background:#fff}
 @keyframes ready{to{transform:scale(1.09)}}
-#ludo:not([hidden])~#say{display:none}
+#ludo:not([hidden])~#say,.bplay:not([hidden])~#say{display:none}
 .scroll header{order:-2}
+
+/* the other board games */
+.bbox{width:min(100%,calc((100vh - 270px)*var(--ratio)),620px);aspect-ratio:var(--ratio)}
+.bbox svg{width:100%;height:100%;display:block;overflow:visible;touch-action:manipulation}
+.num{font:700 .27px Baloo,sans-serif;fill:#6b5a45}
+.lchip .av .shape{position:absolute;right:-6px;bottom:-4px;width:22px;height:22px;padding:4px;border-radius:50%;background:var(--cream)}.shape svg{display:block;width:100%;height:100%}
+.aim,.winner{animation:aim .7s infinite alternate ease-in-out}
+@keyframes aim{from{opacity:.25}to{opacity:.9}}
 
 /* depth: every raised thing is lit from above and has a visible front edge */
 #game{background:radial-gradient(120% 70% at 50% 42%,var(--table) 0,var(--ink) 78%)}
@@ -237,9 +245,15 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .soft{box-shadow:inset 0 2px 0 #ffffff1c,0 4px 0 #1a1423}.soft:active{transform:translateY(4px);box-shadow:none}
 .tile{box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #0f2147}.tile.ludo{box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #0a2c22}
 .tile:active{transform:translateY(6px);box-shadow:inset 0 3px 0 #ffffff2e,0 2px 0 #0006}
-.tiles{gap:22px;margin-bottom:8px}
+.tiles{gap:22px 14px;margin-bottom:8px;grid-template-columns:1fr 1fr}
 .invite{box-shadow:0 7px 0 #b8a88a}.seat:not(.empty),.rulesrow{box-shadow:inset 0 2px 0 #ffffff14,0 5px 0 #15101c}
 .tile .art>svg{width:128px;height:122px;margin:-4px 0 0 -2px;transform:none}
+
+.tile.snakes{background:#7a3324;box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #44180f}.tile.dots{background:#4c2f7d;box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #291649}.tile.four{background:#7a5312;box-shadow:inset 0 3px 0 #ffffff2e,0 8px 0 #432c05}
+.tile:first-child{grid-column:1/-1}
+.tile:not(:first-child){flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px}
+.tile:not(:first-child) .art{width:100%;height:96px}.tile:not(:first-child) .art>svg{display:block;width:100%;height:100%;margin:0}
+.tile:not(:first-child) h2{font-size:22px}.tile:not(:first-child) p{font-size:14.5px}
 
 /* ways to play, pass and play */
 .mode{display:flex;align-items:center;gap:16px;text-align:left;background:var(--ink3);border-radius:18px;min-height:72px;padding:6px 18px;box-shadow:inset 0 2px 0 #ffffff1c,0 5px 0 #1a1423}
@@ -268,10 +282,10 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .invite img{width:150px}
 #toast{bottom:140px}
 .fan{display:none}
-.tiles{grid-template-columns:1fr 1fr!important}
-#ludo{display:grid;grid-template:1fr 1fr/minmax(0,1fr) auto minmax(0,1fr);gap:0 16px;padding:0 14px 6px}
-#boardbox{grid-area:1/2/3/3;height:calc(100vh - 56px);width:auto}
+.tile:first-child{grid-column:auto}.tiles{grid-template-columns:repeat(3,1fr)}.tile:first-child{flex-direction:column;align-items:flex-start}
+#ludo,.bplay{display:grid;grid-template:1fr 1fr/minmax(0,1fr) auto minmax(0,1fr);gap:0 16px;padding:0 14px 6px}
+#boardbox,.bbox{grid-area:1/2/3/3;height:calc(100vh - 56px);width:auto}
 .corners{flex-direction:column;justify-content:center}
 .lchip{flex:none;height:64px}
-#ltop{grid-area:1/1}#lbottom{grid-area:2/1}#lact{grid-area:1/3/3/4;align-self:center}
+#ltop,.corners.top{grid-area:1/1}#lbottom,.corners.low{grid-area:2/1}#lact,.bstat{grid-area:1/3/3/4;align-self:center}
 }

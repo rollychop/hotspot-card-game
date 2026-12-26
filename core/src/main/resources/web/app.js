@@ -115,12 +115,12 @@ function toggle(title, text, on, set) {
   const b = btn("toggle", null, () => { on = !on; b.setAttribute("aria-checked", on); set(on); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", on);
   const w = el("span"); w.append(el("b","",title), el("small","",text)); b.append(w, el("i")); return b;
 }
-const hintsToggle = () => toggle("Move hints", "Point out the cards or tokens that can be played, for everyone", hintsOn(), setHints);
+const hintsToggle = () => toggle("Move hints", "Point out the moves you can make, for everyone", hintsOn(), setHints);
 function settings() {
   sheet("info", s => {
     s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
-    if (!S || S.host) s.append(hintsToggle());
+    if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
     s.append(btn("big","Done", dismiss));
   });
 }
@@ -131,7 +131,7 @@ function chooseHow(game) {
     s.append(el("h2","",GAMES[game].name));
     s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {})));
     s.append(mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game)));
-    s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots","Just you against three bots", () => openTable(game, {solo:true})));
+    s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots",`Just you against ${GAMES[game].rivals || "three bots"}`, () => openTable(game, {solo:true})));
     s.append(btn("link","How to play", () => how(game)));
   });
 }
@@ -280,9 +280,9 @@ let inviteKey = "";
 const LEVEL = {0:"easy", 1:"normal", 2:"sharp"};
 function ruleSummary() {
   const g = GAMES[S.game], r = S.rules, on = g.options.map(o => o.on ? r[o.key] && o.short : o.say(r[o.key])).filter(Boolean);
-  if (S.hints) on.push("move hints");
+  if (S.hints && !g.luck) on.push("move hints");
   if (r.timer) on.push(r.timer + " seconds a turn");
-  if (S.players.some(p => p.bot)) on.push(LEVEL[r.level] + " bots");
+  if (!g.luck && S.players.some(p => p.bot)) on.push(LEVEL[r.level] + " bots");
   return on.join(", ");
 }
 function renderLobby() {
@@ -347,9 +347,9 @@ function houseRules(game, back) {
       const draw = () => { seg.textContent = ""; for (const [v,t] of list) { const b = btn("", t, () => { r[key] = v; draw(); save(); }); b.setAttribute("aria-pressed", r[key] === v); seg.append(b); } }; draw(); w.append(seg); s.append(w); };
     for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(); }));
     else choice(o.title, o.key, o.list);
-    s.append(hintsToggle());
+    if (!g.luck) s.append(hintsToggle());
     if (!back) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
-    if (!back) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
+    if (!back && !g.luck) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
     s.append(btn("big","Done", () => back ? back() : closeModal()));
   });
 }
@@ -380,7 +380,7 @@ function menu() {
 function results() {
   const g = GAMES[S.game];
   sheet("over", s => {
-    s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
+    s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : !S.winner ? "It's a draw!" : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
     for (const p of S.players.slice().sort((a,b) => g.rank(b) - g.rank(a))) {
       const w = p.id === S.winner, r = el("div","row" + (w ? " win" : "")); r.append(avatar(p));
       const n = el("div","name", who(p.id)); g.leftover(p, n);
