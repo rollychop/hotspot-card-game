@@ -38,7 +38,7 @@ The APK for Android 8 or newer is on [Releases](https://github.com/rollychop/hot
 | `core/src/main/resources/web/` | The screens. `app.js` is shared, `report.js` passes errors and play counts to the app, `cards.js` and `ludo.js` draw their games, and `boards.js` holds what `snakes.js`, `dots.js` and `four.js` share. |
 | `app/` | Android app: a WebView, finding tables nearby, and a service that keeps the table open. |
 
-The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. After Ludo or Snakes and Ladders, **Dice rolls** on the results screen shows how often each player rolled each number.
+The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. In Ludo nobody gets three sixes in a row: a third one is rolled again as 1 to 5. After Ludo or Snakes and Ladders, **Dice rolls** on the results screen shows how often each player rolled each number.
 
 ### Adding a game
 
