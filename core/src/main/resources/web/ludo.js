@@ -45,7 +45,7 @@ function drawBoard() {
     for (const s of YARD) { const [x,y] = q(s); h += `<circle cx="${x+.5}" cy="${y+.5}" r=".6" fill="${light}" opacity=".55"/>`; }
     h += "</g>";
   }
-  $("board").innerHTML = h + '<g id="aims"></g><g id="toks"></g>'; lt = new Map();
+  $("board").innerHTML = h + '<g id="blocks"></g><g id="aims"></g><g id="toks"></g>'; lt = new Map();
 }
 function star(x, y, fill, line) {
   const p = [...Array(10)].map((_,i) => { const a = i * Math.PI / 5 - Math.PI / 2, d = i % 2 ? .15 : .33; return [x + Math.cos(a)*d, y + Math.sin(a)*d]; });
@@ -72,8 +72,22 @@ function poses() {
     t.px = t.x + (many ? Math.cos(a)*.25 : 0); t.py = t.y + (many ? Math.sin(a)*.2 : 0) + (home ? .25 : .36); t.size = home ? .62 : many ? .8 : 1;
   });
 }
+const blocksAt = () => {
+  const seen = {};
+  for (const t of lt.values()) if (t.place >= 0 && t.place <= 50 && t.place % 13 !== 0 && t.place % 13 !== 8) (seen[t.slot + "," + t.place] ||= []).push(t);
+  return Object.values(seen).filter(g => g.length > 1).map(g => g[0]);
+};
+/* A ring marks two or more tokens that rivals can't pass. */
+function drawBlocks() { $("blocks").innerHTML = blocksAt().map(t => `<circle cx="${t.x}" cy="${t.y}" r=".62" fill="${TONE[lcol(t.slot)][0]}" fill-opacity=".45" stroke="${TONE[lcol(t.slot)][2]}" stroke-width=".12"/>`).join(""); }
+/* Whether a rival's block keeps this token from moving the number rolled. */
+function blockAhead(t) {
+  if (t.place < 0) return false;
+  const walls = blocksAt().filter(b => b.pid !== t.pid);
+  for (let p = t.place + 1; p <= Math.min(t.place + S.die, 50); p++) { const [x,y] = spotOf(viewOf(t.slot), p, t.i); if (walls.some(b => Math.hypot(b.x - x - .5, b.y - y - .5) < .1)) return true; }
+  return false;
+}
 function placeTokens() {
-  poses();
+  poses(); drawBlocks();
   for (const t of lt.values()) t.g.style.transform = poseOf(t);
   sortTokens();
 }
@@ -81,7 +95,7 @@ function placeTokens() {
 function sortTokens() { const box = $("toks"), list = [...lt.values()].sort((a,b) => a.py - b.py); list.forEach((t,i) => { if (box.children[i] !== t.g) box.insertBefore(t.g, box.children[i] || null); }); }
 /* One hop to the token's new place. */
 function hop(t, ms, high = .55) {
-  const before = t.g.style.transform; poses(); const after = poseOf(t); t.g.style.transform = after; sortTokens();
+  const before = t.g.style.transform; poses(); drawBlocks(); const after = poseOf(t); t.g.style.transform = after; sortTokens();
   if (calm) return;
   t.g.animate([{transform:before},{transform:after}], {duration:ms, easing:"linear"});
   t.g.querySelector(".lift").animate([{transform:"translateY(0)"},{transform:`translateY(${-high}px)`},{transform:"translateY(0)"}], {duration:ms, easing:"ease-in-out"});
@@ -169,7 +183,7 @@ function tapToken(pid, i) {
   // Rivals and stacked tokens can cover each other, so take any movable token on the same square.
   const hit = lt.get(pid + i), at = [...lt.values()].filter(t => t.pid === S.you && S.moves.includes(t.i));
   const t = at.find(t => t === hit) || at.find(t => Math.hypot(t.x - hit.x, t.y - hit.y) < .3);
-  if (t) { buzz(TICK); send({t:"move", token:t.i}); } else if (pid === S.you) refuseTap(`That token can't move ${S.die}`);
+  if (t) { buzz(TICK); send({t:"move", token:t.i}); } else if (pid === S.you) refuseTap(blockAhead(hit) ? "Two rival tokens block the way" : `That token can't move ${S.die}`);
 }
 $("die").onclick = () => { $("die").disabled = true; send({t:"roll"}); };
 
@@ -183,7 +197,7 @@ GAMES.ludo = {
   how: ["Bring tokens home before anyone else: one in a quick game, all four in a full one. The host picks. Shorter games start with one token already out.",
     "Roll a six to bring a token out of your yard. A six also gives you another roll. Nobody gets three sixes in a row: the third roll is always 1 to 5.",
     "Land on a rival's token to send it back to its yard and roll again. Tokens on a star or a start square are safe.",
-    "Your own tokens can share a star or your coloured path home, but no other square. So a new one can't come out while another is on your start square.",
+    "Your own tokens can share any square. Two or more together make a block, shown by a ring: rivals can't land on it or pass it. On a star or a start square everyone can still pass.",
     "Go once around the board, then up your own colour. You need the exact number to get home, and getting home gives you another roll.",
     "When only one token can move, it moves by itself."],
   update(m, old, fresh) {
