@@ -5,7 +5,8 @@ import kotlin.random.Random
 /**
  * Ludo. A token's place is counted from its own start: -1 in the yard, 0..50 on the shared track,
  * 51..55 in its home column and 56 home. The first player with [goal] tokens home wins. A player's own tokens may
- * share a star or a square in their home column, but no other square. Pure rules, like [Round].
+ * share any square. Two or more of them on a square that isn't safe are a block, which no rival can land on or pass.
+ * Pure rules, like [Round].
  */
 class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, val goal: Int = 4) {
     data class Event(val type: String, val player: String, val n: Int = 0, val token: Int = 0, val from: Int = 0, val to: Int = 0)
@@ -38,11 +39,17 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
     fun moves(player: String): List<Int> =
         if (winner != null || player != current || !choosing) emptyList() else fitting(player)
 
-    private fun fitting(player: String) = places.getValue(player).let { mine -> mine.indices.filter { canGo(mine, mine[it]) } }
-    private fun canGo(mine: IntArray, place: Int): Boolean {
+    private fun fitting(player: String) = places.getValue(player).let { mine -> mine.indices.filter { canGo(player, mine[it]) } }
+    private fun canGo(player: String, place: Int): Boolean {
         if (place < 0 && die != 6) return false
         val to = target(place)
-        return to <= HOME && (to > 50 || to % 13 == STAR || to !in mine)
+        return to <= HOME && (place + 1..to).none { blocked(player, it) }
+    }
+
+    /** Whether a rival's block stands where [player] would be at [place]. */
+    private fun blocked(player: String, place: Int): Boolean {
+        val at = square(player, place) ?: return false
+        return at % 13 !in SAFE && players.any { p -> p != player && places.getValue(p).count { square(p, it) == at } > 1 }
     }
 
     fun roll(player: String, value: Int = rng.nextInt(1, 7)): String? {
@@ -58,7 +65,7 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
         val options = fitting(player)
         val places = places.getValue(player)
         // Nothing to decide: move straight away.
-        if (options.isEmpty()) { events += Event("stuck", player); endMove(again = false) }
+        if (options.isEmpty()) { events += Event("stuck", player); endMove(again = die == 6) }
         else if (options.map { places[it] }.distinct().size == 1) go(player, options[0])
         return null
     }
@@ -180,7 +187,7 @@ object LudoBot {
         val mine = places.getValue(player)
         return mine.withIndex().sumOf { (i, x) ->
             val at = game.square(player, x) ?: return@sumOf 0.0
-            if (at % 13 in Ludo.SAFE) return@sumOf 0.0
+            if (at % 13 in Ludo.SAFE || mine.count { it == x } > 1) return@sumOf 0.0
             val chance = places.getValue(rival).sumOf { r ->
                 val gap = game.square(rival, r)?.let { (at - it).mod(52) } ?: 0
                 if (gap == 0 || r + gap > 50) 0.0 else if (gap < 6) 1 / 6.0 else if (gap == 6) 1 / 5.0 else if (gap <= 12) 1 / 36.0 else 0.0
