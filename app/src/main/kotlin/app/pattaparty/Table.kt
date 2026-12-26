@@ -1,7 +1,6 @@
 package app.pattaparty
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import lastcard.GameServer
@@ -14,20 +13,22 @@ object Table {
     @Synchronized fun open(context: Context): GameServer = server ?: run {
         val app = context.applicationContext
         val nearby = Nearby(app)
+        val opening = Runnable { HostService.open(app) }
+        Notices.open(app)
         lateinit var made: GameServer
         made = GameServer(appName = app.getString(R.string.app_name), onTable = { host ->
             main.post {
-                val service = Intent(app, HostService::class.java)
+                main.removeCallbacks(opening)
                 if (host != null) {
-                    // Android refuses this when the app is in the background; the game still runs without it.
-                    runCatching { app.startForegroundService(service) }
+                    // Practice and pass and play open a table for a moment too. Those need no service.
+                    main.postDelayed(opening, 500)
                     nearby.announce(host, made.port)
                 } else {
-                    app.stopService(service)
+                    HostService.close()
                     nearby.hide()
                 }
             }
-        })
+        }, onNow = { now -> main.post { Notices.table(now) } }, onError = Reports::problem)
         made.start()
         made.also { server = it }
     }

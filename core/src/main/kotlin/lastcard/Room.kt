@@ -43,6 +43,9 @@ class Player(val id: String, token: String, var name: String, val host: Boolean,
     val on get() = here && (bot || local || why.isEmpty())
 }
 
+/** The open table in brief, for the host's notifications. [guests] are the people who joined, by id, without bots. */
+data class TableNow(val game: String, val playing: Boolean, val guests: Map<String, String>, val turn: String?, val hostsTurn: Boolean)
+
 /** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
 class Room(
     private val scope: CoroutineScope,
@@ -53,6 +56,8 @@ class Room(
     private val awayDelay: Long = 12_000,
     /** Called with the host's name when friends can join, and null when they can't. */
     private val onTable: (String?) -> Unit = {},
+    /** Called when something a notification shows has changed. Null while there is no table for friends. */
+    private val onNow: (TableNow?) -> Unit = {},
 ) {
     private val lock = Mutex()
     private val players = mutableListOf<Player>()
@@ -75,6 +80,7 @@ class Room(
     private var autoJob: Job? = null
     private var autoKey = ""
     private var deadline = 0L
+    private var told: TableNow? = null
 
     init {
         scope.launch {
@@ -165,7 +171,7 @@ class Room(
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
             "hints" -> if (p.host) hints = m.flag("on")
-            "solo" -> if (p.host && match == null) error = solo()
+            "solo" -> if (p.host && match == null) error = practice(p, m)
             "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
             "lobby" -> if (p.host && (!playing || m.stopping)) { stop(); resetIfDone() }
@@ -234,28 +240,35 @@ class Room(
         for (p in players) { p.score = 0; p.wins = 0; p.played = 0 }
     }
 
-    private fun solo(): String? {
+    private fun practice(host: Player, m: JsonObject): String? {
+        val bots = m.people("bots")
+        if (bots.size !in 1..3) return "Pick 2, 3 or 4 players"
         solo = true
         onTable(null)
-        while (players.size <= kind.bots) addBot()
+        players.removeAll { it !== host }
+        bots.forEachIndexed { i, x -> players += Player("p${nextId++}", "bot", unique(x.name("Bot ${i + 1}")), false, true, x.face(i + 1)) }
         return start()
     }
 
     private fun passAndPlay(host: Player, m: JsonObject): String? {
-        val people = (m["people"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val people = m.people("people")
         if (people.size !in 2..4) return "Pick 2, 3 or 4 players"
         solo = true
         local = true
         onTable(null)
         players.removeAll { it !== host }
         people.forEachIndexed { i, x ->
-            val name = tidy(x.str("name").orEmpty()).ifEmpty { "Player ${i + 1}" }
-            val face = (x.int("face") ?: i).coerceIn(0, FACES - 1)
+            val name = x.name("Player ${i + 1}")
+            val face = x.face(i)
             if (i == 0) { host.name = name; host.face = face }
             else players += Player("p${nextId++}", "local", unique(name), false, false, face, local = true)
         }
         return start()
     }
+
+    private fun JsonObject.people(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    private fun JsonObject.name(fallback: String) = tidy(str("name").orEmpty()).ifEmpty { fallback }
+    private fun JsonObject.face(fallback: Int) = (int("face") ?: fallback).coerceIn(0, FACES - 1)
 
     /** The app is closing: tell everyone, so nobody keeps looking for the table. */
     suspend fun shut() = lock.withLock { close() }
@@ -266,7 +279,18 @@ class Room(
         players.clear()
         match = null; roundNumber = 0; champion = null; solo = false; local = false; hints = false
         onTable(null)
+        tell()
         scheduleAuto()
+    }
+
+    private fun tell() {
+        val m = match?.takeIf { !it.over }
+        val host = players.find { it.host }
+        val now = if (solo || host == null) null else TableNow(
+            kind.title, m != null, players.filter { !it.host && !it.bot }.associate { it.id to it.name },
+            m?.let { x -> players.find { it.id == x.current }?.name }, m != null && m.current == host.id,
+        )
+        if (now != told) { told = now; onNow(now) }
     }
 
     private fun react(p: Player, e: Int) {
@@ -300,6 +324,7 @@ class Room(
 
     private fun broadcast(events: List<JsonObject>) {
         scheduleAuto()
+        tell()
         for (p in players) p.conn?.send(view(p, events))
     }
 

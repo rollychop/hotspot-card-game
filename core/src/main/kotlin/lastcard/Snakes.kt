@@ -4,16 +4,15 @@ import kotlinx.serialization.json.*
 import kotlin.random.Random
 
 /**
- * Snakes and Ladders on 100 squares. Everyone starts on square 1 and the first to reach 100 wins.
- * With [exact], a roll that goes past 100 doesn't count. With [sixAgain], a six gives another roll.
+ * Snakes and Ladders on 100 squares. Everyone starts off the board, at 0, and needs a 1 to come onto square 1.
+ * The first to reach 100 wins. With [exact], a roll that goes past 100 doesn't count. A six gives no extra roll.
  */
-class Snakes(players: List<String>, private val rng: Random, first: Int = 0, private val exact: Boolean = true, private val sixAgain: Boolean = true) :
+class Snakes(players: List<String>, private val rng: Random, first: Int = 0, private val exact: Boolean = true) :
     BoardGame(players, first) {
     val places: Map<String, Int> get() = at
-    private val at = players.associateWith { 1 }.toMutableMap()
+    private val at = players.associateWith { 0 }.toMutableMap()
     private val rolls = players.associateWith { IntArray(6) }
     private var die = 0
-    private var sixes = 0
 
     override fun play(player: String, m: JsonObject): String? {
         if (m.str("t") == "roll") roll(player, rng.nextInt(1, 7))
@@ -25,7 +24,7 @@ class Snakes(players: List<String>, private val rng: Random, first: Int = 0, pri
         rolls.getValue(player)[value - 1]++
         event("roll", player, "n" to value)
         val from = at.getValue(player)
-        val to = if (exact && from + value > LAST) from else minOf(LAST, from + value)
+        val to = if (from == 0 && value != 1 || exact && from + value > LAST) from else minOf(LAST, from + value)
         if (to == from) event("stuck", player)
         else {
             at[player] = to
@@ -36,9 +35,7 @@ class Snakes(players: List<String>, private val rng: Random, first: Int = 0, pri
             }
         }
         if (to == LAST) return finish(player)
-        sixes = if (value == 6) sixes + 1 else 0
-        // Like in Ludo, a third six in a row ends the turn, so nobody rolls forever.
-        if (sixAgain && value == 6 && sixes < 3) event("again", player) else { sixes = 0; nextTurn() }
+        nextTurn()
     }
 
     override fun autoMove(player: String, level: Int, steady: Boolean, rng: Random) { act(player, ROLL) }

@@ -1,13 +1,16 @@
 package app.pattaparty
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -26,11 +29,14 @@ class MainActivity : Activity() {
     private var home: Uri? = null
     /** The friend's table on screen, or null at our own. */
     private var visiting: Uri? = null
+    private var visitFrom = 0L
     private val bridge = Bridge()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Reports.open(this)
+        Notices.open(this)
         nearby = Nearby(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this).apply {
@@ -44,6 +50,11 @@ class MainActivity : Activity() {
             webViewClient = Pages()
         }
         setContentView(web)
+        // After the page exists, because this can call back at once.
+        Updates.open(this) { state ->
+            // Only our own page hears about updates.
+            runOnUiThread { if (!isDestroyed && visiting == null) web.evaluateJavascript("window.onUpdate && onUpdate(JSON.parse(${JSONObject.quote(state)}))", null) }
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             web.setOnApplyWindowInsetsListener { v, insets ->
@@ -59,7 +70,47 @@ class MainActivity : Activity() {
         showHome()
     }
 
-    private fun showHome() {
+    override fun onStart() {
+        super.onStart()
+        Notices.look(true)
+        // Back from the phone's settings, the switches may have changed.
+        tellPage()
+    }
+
+    override fun onStop() {
+        Notices.look(false)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The game page asks first, with the same choices as its own End button.
+        if (intent.action == CLOSE && visiting == null) web.evaluateJavascript("S && S.host && endSheet()", null)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        tellPage()
+    }
+
+    private fun tellPage() {
+        if (visiting == null) web.evaluateJavascript("window.onNotices && onNotices()", null)
+    }
+
+    private fun askForNotices() {
+        if (Build.VERSION.SDK_INT < 33) return
+        Notices.asked = true
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    private fun openSettings(channel: String?) {
+        val to = Intent(if (channel == null) Settings.ACTION_APP_NOTIFICATION_SETTINGS else Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+        runCatching { startActivity(to) }
+    }
+
+    private fun showHome(failed: Boolean = false) {
+        if (visiting != null) Reports.event(if (failed) "join_failed" else "visit_end", JSONObject().put("seconds", (SystemClock.elapsedRealtime() - visitFrom) / 1000))
         visiting = null
         nearby.use(null)
         web.addJavascriptInterface(bridge, "App")
@@ -74,6 +125,7 @@ class MainActivity : Activity() {
         if (to.scheme != "http" || to.host.isNullOrEmpty()) return
         nearby.stop()
         visiting = to
+        visitFrom = SystemClock.elapsedRealtime()
         nearby.use(to.host)
         // A page served by another phone gets no access to this one.
         web.removeJavascriptInterface("App")
@@ -105,11 +157,17 @@ class MainActivity : Activity() {
             .show()
     }
 
+    override fun onResume() {
+        super.onResume()
+        Updates.resumed()
+    }
+
     override fun onDestroy() {
+        Updates.close(this)
         nearby.stop()
         nearby.use(null)
         if (isFinishing) {
-            stopService(Intent(this, HostService::class.java))
+            HostService.close()
             thread { Table.shut() }
         }
         (web.parent as? ViewGroup)?.removeView(web)
@@ -124,9 +182,13 @@ class MainActivity : Activity() {
             return request.url.host != (visiting ?: home)?.host
         }
 
+        override fun onPageFinished(view: WebView, url: String) {
+            if (visiting == null) Reports.ready()
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame || visiting == null) return
-            showHome()
+            showHome(failed = true)
             if (!isFinishing) AlertDialog.Builder(this@MainActivity)
                 .setTitle(R.string.no_table_title).setMessage(R.string.no_table_text)
                 .setPositiveButton(android.R.string.ok, null).show()
@@ -134,6 +196,7 @@ class MainActivity : Activity() {
 
         /** Low memory can end the page while the app is in the background. The table itself keeps running. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (detail.didCrash()) Reports.problem(RuntimeException("The page crashed"))
             recreate()
             return true
         }
@@ -161,6 +224,66 @@ class MainActivity : Activity() {
         fun join(url: String, name: String, face: Int) = runOnUiThread { visit(url, name, face) }
 
         @JavascriptInterface
+        fun reports() = Reports.state
+
+        @JavascriptInterface
+        fun setReports(on: Boolean) = Reports.choose(on)
+
+        @JavascriptInterface
+        fun event(name: String, details: String) = Reports.event(name, JSONObject(details))
+
+        @JavascriptInterface
+        fun about(groups: String) = Reports.about(JSONObject(groups))
+
+        @JavascriptInterface
+        fun problem(kind: String, text: String, stack: String) = Reports.problem(PageError(kind, text, stack))
+
+        /** The person is opening a table, the moment when it is clear what notifications are for. Asked once; Settings can ask again. */
+        @JavascriptInterface
+        fun hosting() = runOnUiThread { if (!Notices.allowed && !Notices.asked) askForNotices() }
+
+        @JavascriptInterface
+        fun notices() = Notices.describe()
+
+        @JavascriptInterface
+        fun setNotice(id: String, on: Boolean) = runOnUiThread {
+            val n = Notice.entries.find { it.channel == id } ?: return@runOnUiThread
+            Notices.choose(n, on)
+            if (on && Notices.blocked(n)) openSettings(n.channel)
+        }
+
+        @JavascriptInterface
+        fun allowNotices() = runOnUiThread {
+            // After two refusals Android no longer shows its question, so only its settings can help.
+            val canAsk = Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                (!Notices.asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+            if (canAsk) askForNotices() else openSettings(null)
+        }
+
+        @JavascriptInterface
+        fun noticeSettings() = runOnUiThread { openSettings(null) }
+
+        @JavascriptInterface
+        fun version(): String = JSONObject().put("name", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("source", Updates.SOURCE).toString()
+
+        @JavascriptInterface
+        fun update() = Updates.state
+
+        @JavascriptInterface
+        fun checkUpdate(asked: Boolean) = runOnUiThread { Updates.check(asked) }
+
+        @JavascriptInterface
+        fun getUpdate() = runOnUiThread { Updates.get() }
+
+        @JavascriptInterface
+        fun installUpdate() = runOnUiThread { if (visiting == null) Updates.install() }
+
+        @JavascriptInterface
+        fun allowUpdate() = runOnUiThread { Updates.allow() }
+
+        @JavascriptInterface
         fun privacy() = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_url)))) } }
     }
+
+    companion object { const val CLOSE = "app.pattaparty.CLOSE" }
 }

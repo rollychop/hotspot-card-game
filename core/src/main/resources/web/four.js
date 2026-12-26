@@ -16,7 +16,7 @@
   };
   const threes = p => p.threes == null ? "" : p.threes === 1 ? "1 three" : p.threes + " threes";
   boardGame("four", {
-    name: "Four in a Row", tagline: "Drop discs and line up four", colours: COLOURS, badge: true, rivals: "one bot",
+    name: "Four in a Row", tagline: "Drop discs and line up four", colours: COLOURS, badge: true,
     art(box) { const put = (x,y,k) => `<g transform="translate(${x+.5} ${y+.5})">${disc(k)}</g>`; box.innerHTML = `<svg viewBox="-.25 -.25 3.500 3.600">${rect(0,0,3,3,"#1d1726",.2)}${put(0,2,"R")}${put(1,2,"B")}${put(1,1,"R")}${put(2,2,"R")}${put(2,1,"B")}${put(2,0,"R")}${front(3,3)}</svg>`; },
     standard: {}, options: [],
     how: ["Take turns to tap a column. Your disc falls to the lowest free place.",

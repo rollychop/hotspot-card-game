@@ -126,7 +126,7 @@ input::placeholder{color:var(--dim)}
 @keyframes fade{from{opacity:0}}
 .sheet{background:var(--ink2);width:100%;max-width:480px;max-height:92%;overflow-y:auto;border-radius:26px 26px 0 0;padding:22px 18px calc(20px + env(safe-area-inset-bottom));display:grid;gap:14px;animation:up .25s cubic-bezier(.2,.8,.3,1)}
 @keyframes up{from{transform:translateY(60px)}}
-.sheet h2{font-size:25px;text-align:center}
+.sheet h2{font-size:25px;text-align:center}.sheet h3{font-size:15px;color:var(--dim);margin:6px 0 -6px}.toggle:disabled{opacity:.45}
 .sheet p,.sheet li{color:#ded5ea;font-weight:500}
 .sheet ul{padding-left:20px;display:grid;gap:7px}
 .pick{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -184,6 +184,12 @@ button.seat{color:inherit}
 .toggle i{flex:none;width:54px;height:32px;border-radius:16px;background:var(--ink);position:relative;transition:background .15s}
 .toggle i::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--dim);transition:transform .15s}
 .toggle[aria-checked=true] i{background:var(--G)}.toggle[aria-checked=true] i::after{transform:translateX(22px);background:#fff}
+.about,.news{display:flex;align-items:center;justify-content:space-between;gap:14px;text-align:left;border-radius:18px;padding:12px 16px 9px;width:100%}
+.about{background:var(--ink);min-height:62px}.about small,.news small{display:block;font-size:14px;font-weight:500;line-height:1.25}.about small{color:var(--dim)}.about:disabled{cursor:default}
+.news{order:-1;background:var(--Y);color:#3a2600;box-shadow:inset 0 2px 0 #ffffff50,0 5px 0 #9a6d08}.news:active{transform:translateY(5px);box-shadow:none}
+.news u{flex:none;background:#3a2600;color:var(--cream);text-decoration:none;font-weight:800;border-radius:12px;padding:8px 16px 5px;font-variant-numeric:tabular-nums}
+.sheet ol{padding-left:24px;display:grid;gap:7px}
+.progress{height:16px;border-radius:8px;background:var(--ink);overflow:hidden}.progress i{display:block;height:100%;border-radius:8px;background:var(--G);transition:width .25s}
 .tables{display:grid;gap:10px}
 button.row{width:100%;text-align:left}.row .name small{display:block;color:var(--dim);font-size:14px;font-weight:500}
 .addr{display:flex;gap:10px}.addr input{flex:1;min-width:0;font-size:16px}
@@ -230,6 +236,7 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .bbox{width:min(100%,calc((100vh - 270px)*var(--ratio)),620px);aspect-ratio:var(--ratio)}
 .bbox svg{width:100%;height:100%;display:block;overflow:visible;touch-action:manipulation}
 .num{font:700 .27px Baloo,sans-serif;fill:#6b5a45}
+.num.wait{font-size:.4px}
 .lchip .av .shape{position:absolute;right:-6px;bottom:-4px;width:22px;height:22px;padding:4px;border-radius:50%;background:var(--cream)}.shape svg{display:block;width:100%;height:100%}
 .aim,.winner{animation:aim .7s infinite alternate ease-in-out}
 @keyframes aim{from{opacity:.25}to{opacity:.9}}
@@ -263,6 +270,7 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .mode b{display:block;font-size:19px;line-height:1.2}.mode small{display:block;color:var(--dim);font-size:14.5px;font-weight:500;line-height:1.25}
 .people{display:grid;gap:12px}.person{display:flex;align-items:center;gap:12px}
 .person .av{background:var(--pc,var(--ink3));padding:0;width:50px;height:50px}
+.person small{color:var(--dim);font-size:14.5px}
 .person input{flex:1;min-width:0;text-align:left;height:50px}
 .count3 button{min-height:52px;font-size:17px}
 #hand.shut .card .face{background:var(--ink)}#hand.shut .card .face>*{visibility:hidden}#hand.shut .card{filter:none!important}

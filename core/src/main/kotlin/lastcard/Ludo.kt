@@ -4,7 +4,8 @@ import kotlin.random.Random
 
 /**
  * Ludo. A token's place is counted from its own start: -1 in the yard, 0..50 on the shared track,
- * 51..55 in its home column and 56 home. The first player with [goal] tokens home wins. Pure rules, like [Round].
+ * 51..55 in its home column and 56 home. The first player with [goal] tokens home wins. A player's own tokens may
+ * share a star or a square in their home column, but no other square. Pure rules, like [Round].
  */
 class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, val goal: Int = 4) {
     data class Event(val type: String, val player: String, val n: Int = 0, val token: Int = 0, val from: Int = 0, val to: Int = 0)
@@ -21,7 +22,8 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
     var die = 0; private set
     /** The current player has rolled and must choose a token. */
     var choosing = false; private set
-    private var sixes = 0
+    /** How many sixes in a row each player has just rolled. After two, the next roll is 1 to 5. */
+    private val sixes = players.associateWith { 0 }.toMutableMap()
     var winner: String? = null; private set
     var actions = 0; private set
     private val events = mutableListOf<Event>()
@@ -36,22 +38,22 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
     fun moves(player: String): List<Int> =
         if (winner != null || player != current || !choosing) emptyList() else fitting(player)
 
-    private fun fitting(player: String) = places.getValue(player).indices.filter { canGo(places.getValue(player)[it]) }
-    private fun canGo(place: Int) = if (place < 0) die == 6 else place + die <= HOME
+    private fun fitting(player: String) = places.getValue(player).let { mine -> mine.indices.filter { canGo(mine, mine[it]) } }
+    private fun canGo(mine: IntArray, place: Int): Boolean {
+        if (place < 0 && die != 6) return false
+        val to = target(place)
+        return to <= HOME && (to > 50 || to % 13 == STAR || to !in mine)
+    }
 
     fun roll(player: String, value: Int = rng.nextInt(1, 7)): String? {
         turnError(player)?.let { return it }
         if (choosing) return "Pick a token to move"
         actions++
-        die = value
-        rolls.getValue(player)[value - 1]++
-        sixes = if (die == 6) sixes + 1 else 0
+        // Never three sixes in a row: a third one is rolled again as 1 to 5.
+        die = if (value == 6 && sixes[player] == 2) rng.nextInt(1, 6) else value
+        rolls.getValue(player)[die - 1]++
+        sixes[player] = if (die == 6) sixes.getValue(player) + 1 else 0
         events += Event("roll", player, die)
-        if (sixes == 3) {
-            events += Event("sixes", player)
-            nextTurn()
-            return null
-        }
         choosing = true
         val options = fitting(player)
         val places = places.getValue(player)
@@ -107,7 +109,6 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
 
     private fun nextTurn() {
         choosing = false
-        sixes = 0
         turnIndex = (turnIndex + 1) % players.size
     }
 
@@ -119,8 +120,9 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
 
     companion object {
         const val HOME = 56
+        private const val STAR = 8
         /** Start squares and stars, counted from each corner's start. */
-        val SAFE = setOf(0, 8)
+        val SAFE = setOf(0, STAR)
     }
 }
 
