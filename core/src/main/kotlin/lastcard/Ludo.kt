@@ -15,6 +15,8 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
         // Shorter games start with one token already out.
         IntArray(4) { t -> if (goal < 4 && t == 0) 0 else -1 }
     }
+    /** How often each player has rolled each number, from 1 at index 0 to 6 at index 5. */
+    val rolls: Map<String, IntArray> = players.associateWith { IntArray(6) }
     private var turnIndex = first % players.size
     var die = 0; private set
     /** The current player has rolled and must choose a token. */
@@ -42,6 +44,7 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
         if (choosing) return "Pick a token to move"
         actions++
         die = value
+        rolls.getValue(player)[value - 1]++
         sixes = if (die == 6) sixes + 1 else 0
         events += Event("roll", player, die)
         if (sixes == 3) {

@@ -203,5 +203,12 @@ GAMES.ludo = {
   refuse() { ludoStatus(); },
   leftover(p, box) { if (p.places) box.append(el("small","",`${p.places.filter(x => x === 56).length} of ${S.goal} home`)); },
   unit: p => p.wins === 1 ? "win" : "wins",
+  /* Every number each player rolled this game, so anyone can check the dice. */
+  proof: {button: "Dice rolls", fill(box) {
+    const t = el("table","rolls"), line = (head, cells, tag) => { const r = el("tr"); r.append(head, ...cells.map(c => el(tag, "", c))); t.append(r); return r; };
+    line(el("td"), [1,2,3,4,5,6,"All"], "th");
+    for (const id of S.order) { const p = P(id); if (!p.rolls) continue; const h = el("th","who"); h.append(el("i"), el("span","",who(id))); line(h, [...p.rolls, p.rolls.reduce((a,b) => a + b, 0)], "td").style.setProperty("--pc", C(LCOL[p.slot])); }
+    box.append(t, el("p","mid","Every roll is random, with the same 1 in 6 chance for each number and each player. In a short game the counts can still be uneven."));
+  }},
   spot(id) { const c = document.querySelector(`.lchip[data-id="${id}"]`); return (c || $("die")).getBoundingClientRect(); },
 };

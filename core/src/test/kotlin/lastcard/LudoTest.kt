@@ -1,6 +1,8 @@
 package lastcard
 
+import java.security.SecureRandom
 import kotlin.random.Random
+import kotlin.random.asKotlinRandom
 import kotlin.test.*
 
 class LudoTest {
@@ -59,6 +61,26 @@ class LudoTest {
         g.roll("p1", 3); assertEquals(54, g.places.getValue("p1")[0]); assertEquals("p2", g.current)
         g.roll("p2", 1)
         g.roll("p1", 2); assertEquals(Ludo.HOME, g.places.getValue("p1")[0]); assertEquals("p1", g.current, "coming home rolls again")
+    }
+
+    @Test fun everyRollIsCounted() {
+        val g = game()
+        g.roll("p1", 5); g.roll("p2", 5); g.roll("p1", 1)
+        assertNotNull(g.roll("p1"), "a refused roll")
+        assertEquals(listOf(1, 0, 0, 0, 1, 0), g.rolls.getValue("p1").toList())
+        assertEquals(listOf(0, 0, 0, 0, 1, 0), g.rolls.getValue("p2").toList())
+    }
+
+    @Test fun peopleAndBotsGetTheSameFairDice() {
+        val rng = SecureRandom().asKotlinRandom()
+        val all = List(2) { IntArray(6) }
+        repeat(2000) {
+            val g = Ludo(listOf("p1", "p2"), rng, it, 4)
+            while (g.winner == null) { val p = g.current; if (g.choosing) g.move(p, LudoBot.choose(g, p, if (p == "p1") 2 else 0)) else g.roll(p) }
+            g.players.forEachIndexed { i, p -> g.rolls.getValue(p).forEachIndexed { n, c -> all[i][n] += c } }
+        }
+        // Fair dice go over 60 about once in a hundred billion runs.
+        for (counts in all) { val even = counts.sum() / 6.0; assertTrue(counts.sumOf { (it - even) * (it - even) / even } < 60, counts.toList().toString()) }
     }
 
     @Test fun movesOutOfTurnAreRefused() {

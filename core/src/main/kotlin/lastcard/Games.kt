@@ -162,6 +162,7 @@ class LudoMatch(private val g: Ludo) : Match {
         val places = g.places[player] ?: return
         put("slot", g.slots.getValue(player))
         putJsonArray("places") { places.forEach { add(it) } }
+        if (g.winner != null) putJsonArray("rolls") { g.rolls.getValue(player).forEach { add(it) } }
         Unit
     }
 }

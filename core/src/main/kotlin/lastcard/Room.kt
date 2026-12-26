@@ -5,7 +5,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import java.security.SecureRandom
 import kotlin.random.Random
+import kotlin.random.asKotlinRandom
 
 const val SEATS = 6
 const val FACES = 16
@@ -43,7 +45,8 @@ class Room(
     private val scope: CoroutineScope,
     private val hostSecret: String,
     private val joinUrls: () -> List<String>,
-    private val rng: Random = Random.Default,
+    /** Rolls every dice and shuffles every deck. Secure, so nobody can work out what comes next. */
+    private val rng: Random = SecureRandom().asKotlinRandom(),
     private val awayDelay: Long = 12_000,
     /** Called with the host's name when friends can join, and null when they can't. */
     private val onTable: (String?) -> Unit = {},

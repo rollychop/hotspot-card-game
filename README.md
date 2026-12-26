@@ -31,7 +31,7 @@ The game ends when the host closes the table. A player who loses connection keep
 | `core/src/main/resources/web/` | The screens. `app.js` is shared, `cards.js` and `ludo.js` draw the games. |
 | `app/` | Android app: a WebView, finding tables nearby, and a service that keeps the table open. |
 
-The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round.
+The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. After a Ludo game, **Dice rolls** on the results screen shows how often each player rolled each number.
 
 ### Adding a game
 

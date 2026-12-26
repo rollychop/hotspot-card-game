@@ -386,6 +386,7 @@ function results() {
       const n = el("div","name", who(p.id)); g.leftover(p, n);
       const t = el("div","pts", p.score); t.append(el("small","", w && S.gained > 1 ? `+${S.gained} this round` : g.unit(p))); r.append(n,t); s.append(r);
     }
+    if (g.proof) s.append(btn("link", g.proof.button, () => sheet("info", x => { x.append(el("h2","",g.proof.button)); g.proof.fill(x); x.append(btn("big","Done", dismiss)); })));
     if (S.host) { s.append(btn("big", S.champ ? "New match" : "Play again", () => send({t:"start"}))); s.append(S.solo ? btn("soft","Back to the home screen", () => send({t:"close"})) : btn("soft","Change game or rules", () => send({t:"lobby"})), ...(S.solo ? [] : [btn("link","Close the table", endSheet)])); }
     else s.append(el("p","mid",`Waiting for ${hostName()} to start the next round`), btn("link","Leave the table", endSheet));
   }, true);
