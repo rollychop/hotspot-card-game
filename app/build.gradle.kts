@@ -16,11 +16,11 @@ android {
     namespace = "app.pattaparty"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.pattaparty"
+        applicationId = "in.klabs.pattaparty"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
     }
     signingConfigs {
         if (!signing.isEmpty) create("own") {
