@@ -144,6 +144,7 @@ function showHome() {
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
+  Update.home();
   if (Report.state() === "ask" && !modalKind) askReports();
 }
 /* Asked once, on the first home screen. Both answers are equally easy, and Settings can change it. */
@@ -166,6 +167,7 @@ function settings() {
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
     if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
     if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and play counts", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on)));
+    if (Update.about) s.append(Update.row());
     s.append(btn("big","Done", dismiss));
   });
 }

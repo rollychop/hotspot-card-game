@@ -41,7 +41,7 @@ class GameServer(
         }
         routing {
             get("/") { file("index.html", ContentType.Text.Html.withCharset(Charsets.UTF_8)) }
-            for (name in listOf("report.js", "app.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
+            for (name in listOf("report.js", "app.js", "update.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
             get("/style.css") { file("style.css", ContentType.Text.CSS.withCharset(Charsets.UTF_8)) }
             get("/table") { call.respondText(room.summary().toString(), ContentType.Application.Json) }
             get("/baloo2.woff2") { file("baloo2.woff2", ContentType("font", "woff2")) }

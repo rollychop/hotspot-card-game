@@ -25,9 +25,17 @@ android {
         applicationId = "in.klabs.pattaparty"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 13
+        versionName = "1.12"
     }
+    // The same app for two places. "direct" is the APK we share ourselves, which updates from GitHub Releases.
+    // "play" is for Google Play, which only allows updates through Google Play.
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") { dimension = "store"; isDefault = true }
+        create("play") { dimension = "store" }
+    }
+    buildFeatures { buildConfig = true }
     signingConfigs {
         if (!signing.isEmpty) create("own") {
             storeFile = file(signing.getProperty("storeFile"))
@@ -49,4 +57,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-analytics")
+    "directImplementation"("androidx.core:core:1.16.0") // FileProvider, to hand the APK to Android's installer
+    "playImplementation"("com.google.android.play:app-update:2.1.0")
+    testImplementation(kotlin("test-junit"))
+    testImplementation("org.json:json:20250517") // Android's own is only a stub in tests
 }

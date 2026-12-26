@@ -33,6 +33,10 @@ class MainActivity : Activity() {
         super.onCreate(state)
         Reports.open(this)
         nearby = Nearby(this)
+        Updates.open(this) { state ->
+            // Only our own page hears about updates.
+            runOnUiThread { if (!isDestroyed && visiting == null) web.evaluateJavascript("window.onUpdate && onUpdate(JSON.parse(${JSONObject.quote(state)}))", null) }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this).apply {
             setBackgroundColor(getColor(R.color.ink))
@@ -107,7 +111,13 @@ class MainActivity : Activity() {
             .show()
     }
 
+    override fun onResume() {
+        super.onResume()
+        Updates.resumed()
+    }
+
     override fun onDestroy() {
+        Updates.close(this)
         nearby.stop()
         nearby.use(null)
         if (isFinishing) {
@@ -174,6 +184,24 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun problem(kind: String, text: String, stack: String) = Reports.problem(PageError(kind, text, stack))
+
+        @JavascriptInterface
+        fun version(): String = JSONObject().put("name", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("source", Updates.SOURCE).toString()
+
+        @JavascriptInterface
+        fun update() = Updates.state
+
+        @JavascriptInterface
+        fun checkUpdate(asked: Boolean) = runOnUiThread { Updates.check(asked) }
+
+        @JavascriptInterface
+        fun getUpdate() = runOnUiThread { Updates.get() }
+
+        @JavascriptInterface
+        fun installUpdate() = runOnUiThread { if (visiting == null) Updates.install() }
+
+        @JavascriptInterface
+        fun allowUpdate() = runOnUiThread { Updates.allow() }
 
         @JavascriptInterface
         fun privacy() = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_url)))) } }
