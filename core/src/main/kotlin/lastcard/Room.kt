@@ -43,6 +43,9 @@ class Player(val id: String, token: String, var name: String, val host: Boolean,
     val on get() = here && (bot || local || why.isEmpty())
 }
 
+/** The open table in brief, for the host's notifications. [guests] are the people who joined, by id, without bots. */
+data class TableNow(val game: String, val playing: Boolean, val guests: Map<String, String>, val turn: String?, val hostsTurn: Boolean)
+
 /** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
 class Room(
     private val scope: CoroutineScope,
@@ -53,6 +56,8 @@ class Room(
     private val awayDelay: Long = 12_000,
     /** Called with the host's name when friends can join, and null when they can't. */
     private val onTable: (String?) -> Unit = {},
+    /** Called when something a notification shows has changed. Null while there is no table for friends. */
+    private val onNow: (TableNow?) -> Unit = {},
 ) {
     private val lock = Mutex()
     private val players = mutableListOf<Player>()
@@ -75,6 +80,7 @@ class Room(
     private var autoJob: Job? = null
     private var autoKey = ""
     private var deadline = 0L
+    private var told: TableNow? = null
 
     init {
         scope.launch {
@@ -273,7 +279,18 @@ class Room(
         players.clear()
         match = null; roundNumber = 0; champion = null; solo = false; local = false; hints = false
         onTable(null)
+        tell()
         scheduleAuto()
+    }
+
+    private fun tell() {
+        val m = match?.takeIf { !it.over }
+        val host = players.find { it.host }
+        val now = if (solo || host == null) null else TableNow(
+            kind.title, m != null, players.filter { !it.host && !it.bot }.associate { it.id to it.name },
+            m?.let { x -> players.find { it.id == x.current }?.name }, m != null && m.current == host.id,
+        )
+        if (now != told) { told = now; onNow(now) }
     }
 
     private fun react(p: Player, e: Int) {
@@ -307,6 +324,7 @@ class Room(
 
     private fun broadcast(events: List<JsonObject>) {
         scheduleAuto()
+        tell()
         for (p in players) p.conn?.send(view(p, events))
     }
 

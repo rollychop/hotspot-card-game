@@ -62,10 +62,14 @@ class BoardGamesTest {
 
     @Test fun snakesAndLadders() {
         val g = Snakes(names(2), Random(1))
-        g.roll("p1", 1) // to 2, up to 22
-        assertEquals(22, g.places["p1"]); assertEquals(listOf("roll", "move", "ladder"), g.types()); assertEquals("p2", g.current)
-        g.roll("p2", 6); assertEquals(29, g.places["p2"]); assertEquals("p2", g.current) // a six rolls again
-        g.roll("p2", 2); assertEquals(10, g.places["p2"]); assertEquals("p1", g.current) // 31 is a snake
+        g.roll("p1", 6) // only a 1 opens
+        assertEquals(0, g.places["p1"]); assertEquals(listOf("roll", "stuck"), g.types()); assertEquals("p2", g.current)
+        g.roll("p2", 1); assertEquals(1, g.places["p2"]); assertEquals("p1", g.current); g.takeEvents()
+        g.roll("p1", 1); g.takeEvents()
+        g.roll("p2", 1) // to 2, up to 22
+        assertEquals(22, g.places["p2"]); assertEquals(listOf("roll", "move", "ladder"), g.types())
+        g.roll("p1", 6); assertEquals(29, g.places["p1"]); assertEquals("p2", g.current) // a six gives no extra roll
+        g.roll("p2", 1); g.roll("p1", 2); assertEquals(10, g.places["p1"]) // 31 is a snake
     }
 
     @Test fun snakesBoardIsSound() {
@@ -76,9 +80,9 @@ class BoardGamesTest {
 
     @Test fun lastSquareNeedsTheExactRoll() {
         for (exact in listOf(true, false)) {
-            val g = Snakes(names(2), Random(1), exact = exact, sixAgain = false)
-            // 1, 7 -> 29, 35, 41, 47, 53, 59, 65, 71, 77, 83, 89, 94, 99
-            for (n in listOf(6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5)) g.roll("p1", n)
+            val g = Snakes(names(2), Random(1), exact = exact)
+            // 0, 1, 7 -> 29, 35, 41, 47, 53, 59, 65, 71, 77, 83, 89, 94, 99
+            for (n in listOf(1, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5)) g.roll("p1", n)
             assertEquals(99, g.places["p1"])
             g.roll("p1", 2)
             assertEquals(if (exact) 99 else 100, g.places["p1"]); assertEquals(!exact, g.over)

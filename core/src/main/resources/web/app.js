@@ -144,6 +144,7 @@ function showHome() {
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
+  Update.home();
   if (Report.state() === "ask" && !modalKind) askReports(); else Report.about();
 }
 /* Asked once, on the first home screen. Both answers are equally easy, and Settings can change it. */
@@ -167,16 +168,35 @@ function settings() {
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
     if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
     if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and app use", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on, "settings")));
+    if (window.App && App.notices) s.append(btn("soft","Notifications", notices));
+    if (Update.about) s.append(Update.row());
     s.append(btn("big","Done", dismiss));
   });
 }
+/* Notifications belong to the app, so friends in a browser never see this. Android has the last word on each one. */
+function notices() {
+  Report.screen("notifications");
+  sheet("notices", s => {
+    const n = JSON.parse(App.notices());
+    s.append(el("h2","","Notifications"));
+    if (!n.allowed) s.append(el("p","mid","Notifications are off for " + APP + "."), btn("big","Allow notifications", () => { Report.event("allow_notifications"); App.allowNotices(); }));
+    let group = "";
+    for (const x of n.list) {
+      if (x.group !== group) s.append(el("h3","", group = x.group));
+      const t = toggle(x.name, x.text, n.allowed && x.on, on => { Report.event("change_notification", {kind: x.id, value: +on}); App.setNotice(x.id, on); }); t.disabled = !n.allowed; s.append(t);
+    }
+    s.append(btn("soft","Sounds and more in phone settings", () => App.noticeSettings()), btn(n.allowed ? "big" : "link","Done", dismiss));
+  });
+}
+/* The app calls this when an answer or a change in the phone's settings comes back. */
+window.onNotices = () => { if (modalKind === "notices") notices(); };
 $("privacyBtn").onclick = () => { Report.event("privacy_open"); App.privacy(); };
 const mode = (icon, title, text, f, cls = "") => { const b = btn("mode " + cls, null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); return b; };
 function chooseHow(game) {
   Report.screen("ways_to_play"); Report.event("pick_game", {game});
   sheet("info", s => {
     s.append(el("h2","",GAMES[game].name));
-    s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {})));
+    s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => { if (window.App && App.hosting) App.hosting(); openTable(game, {}); }));
     s.append(mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game)));
     s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots","You and 1 to 3 bots", () => soloSetup(game)));
     s.append(btn("link","How to play", () => how(game)));

@@ -24,6 +24,7 @@ class GameServer(
     preferredPort: Int = 8080,
     private val appName: String = "Patta Party",
     onTable: (String?) -> Unit = {},
+    onNow: (TableNow?) -> Unit = {},
     addresses: () -> List<String> = ::localAddresses,
     private val onError: (Exception) -> Unit = {},
 ) {
@@ -31,7 +32,7 @@ class GameServer(
     val hostSecret: String = UUID.randomUUID().toString()
     val hostUrl = "http://127.0.0.1:$port/?host=$hostSecret"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } }, onTable = onTable)
+    private val room = Room(scope, hostSecret, { addresses().map { "http://$it:$port" } }, onTable = onTable, onNow = onNow)
 
     private val server = embeddedServer(CIO, port = port, host = "0.0.0.0") {
         install(WebSockets) {
@@ -41,7 +42,7 @@ class GameServer(
         }
         routing {
             get("/") { file("index.html", ContentType.Text.Html.withCharset(Charsets.UTF_8)) }
-            for (name in listOf("report.js", "app.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
+            for (name in listOf("report.js", "app.js", "update.js", "cards.js", "ludo.js", "boards.js", "snakes.js", "dots.js", "four.js", "awake.js")) get("/$name") { file(name, ContentType.Text.JavaScript.withCharset(Charsets.UTF_8)) }
             get("/style.css") { file("style.css", ContentType.Text.CSS.withCharset(Charsets.UTF_8)) }
             get("/table") { call.respondText(room.summary().toString(), ContentType.Application.Json) }
             get("/baloo2.woff2") { file("baloo2.woff2", ContentType("font", "woff2")) }

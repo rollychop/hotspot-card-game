@@ -25,7 +25,8 @@ const Report = {
     if (this.state() !== "on") return;
     const c = store.json("counts"), top = o => Object.keys(o || {}).sort((a, b) => o[b] - o[a])[0] || "none", n = c.all || 0;
     App.about(JSON.stringify({games_finished: n < 1 ? "0" : n < 5 ? "1 to 4" : n < 20 ? "5 to 19" : n < 100 ? "20 to 99" : "100 or more",
-      favourite_game: top(c.game), favourite_way: top(c.way), sound: muted ? "off" : "on", vibration: still ? "off" : "on", move_hints: store.get("hints") === "1" ? "on" : "off"}));
+      favourite_game: top(c.game), favourite_way: top(c.way), sound: muted ? "off" : "on", vibration: still ? "off" : "on", move_hints: store.get("hints") === "1" ? "on" : "off",
+      ...(App.notices ? {notifications: JSON.parse(App.notices()).allowed ? "on" : "off"} : {}), ...(Update.about ? {app_source: Update.about.source} : {})}));
   },
   begin() { this.at = ""; this.screen(modalKind ? "settings" : this.base); this.about(); },
   finished({game, way}) {

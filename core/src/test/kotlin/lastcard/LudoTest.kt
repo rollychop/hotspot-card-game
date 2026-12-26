@@ -11,10 +11,15 @@ class LudoTest {
             val rng = Random(seed)
             val g = Ludo((1..(2 + seed % 3)).map { "p$it" }, rng, seed, listOf(1, 2, 4)[seed / 3 % 3])
             var turns = 0
+            val sixes = g.players.associateWith { 0 }.toMutableMap()
             while (g.winner == null) {
                 val p = g.current
-                assertNull(if (g.choosing) g.move(p, LudoBot.choose(g, p, seed % 3)) else g.roll(p))
+                val rolling = !g.choosing
+                assertNull(if (rolling) g.roll(p) else g.move(p, LudoBot.choose(g, p, seed % 3)))
                 assertTrue(g.places.values.all { t -> t.all { it in -1..Ludo.HOME } })
+                for (t in g.places.values) { val out = t.filter { it in 0..50 && it % 13 != 8 }; assertEquals(out.distinct(), out) }
+                if (rolling) sixes[p] = if (g.die == 6) sixes.getValue(p) + 1 else 0
+                assertTrue(sixes.getValue(p) < 3)
                 assertTrue(++turns < 20000, "seed $seed never ends")
             }
             assertEquals(g.goal, g.places.getValue(g.winner!!).count { it == Ludo.HOME })
@@ -30,12 +35,37 @@ class LudoTest {
         assertEquals(0, g.places.getValue("p2")[0]); assertEquals("p2", g.current)
     }
 
-    @Test fun threeSixesLoseTheTurn() {
+    @Test fun aThirdSixIsRolledAgain() {
+        val seen = (0 until 200).map { seed ->
+            val g = Ludo(listOf("p1", "p2"), Random(seed))
+            repeat(2) { g.roll("p1", 6); assertEquals(6, g.die); if (g.choosing) g.move("p1", 0) }
+            g.roll("p1", 6); g.die
+        }
+        assertEquals((1..5).toSet(), seen.toSet())
         val g = game()
-        g.roll("p1", 6); g.roll("p1", 6); if (g.choosing) g.move("p1", 0)
-        val before = g.places.getValue("p1").toList()
+        repeat(2) { g.roll("p1", 6); if (g.choosing) g.move("p1", 0) }
         g.roll("p1", 6)
-        assertEquals("p2", g.current); assertEquals(before, g.places.getValue("p1").toList())
+        assertEquals(6 + g.die, g.places.getValue("p1")[0], "the new number is the one that is played")
+        assertEquals(2, g.rolls.getValue("p1")[5]); assertEquals(3, g.rolls.getValue("p1").sum()); assertEquals("p2", g.current)
+    }
+
+    @Test fun ownTokensShareOnlyStarsOnTheWayRound() {
+        val g = game(); val mine = g.places.getValue("p1")
+        mine[0] = 9; mine[1] = 6
+        g.roll("p1", 3); assertEquals(listOf(12, 6), mine.take(2), "only the one in front can go")
+        g.roll("p2", 1)
+        mine[0] = 8 // a star
+        g.roll("p1", 2); assertEquals(listOf(0, 1), g.moves("p1")); assertNull(g.move("p1", 1)); assertEquals(listOf(8, 8), mine.take(2))
+        g.roll("p2", 1)
+        mine[0] = 0; mine[1] = -1
+        g.roll("p1", 6); assertEquals(listOf(6, -1), mine.take(2), "the start square was taken, so nobody comes out")
+    }
+
+    @Test fun ownTokensMayShareTheWayHome() {
+        val g = game(); val mine = g.places.getValue("p1")
+        mine[0] = 52; mine[1] = 49
+        g.roll("p1", 3); assertEquals(listOf(0, 1), g.moves("p1"))
+        assertNull(g.move("p1", 1)); assertEquals(listOf(52, 52), mine.take(2))
     }
 
     @Test fun landingOnARivalSendsItBackAndRollsAgain() {
@@ -79,8 +109,11 @@ class LudoTest {
             while (g.winner == null) { val p = g.current; if (g.choosing) g.move(p, LudoBot.choose(g, p, if (p == "p1") 2 else 0)) else g.roll(p) }
             g.players.forEachIndexed { i, p -> g.rolls.getValue(p).forEachIndexed { n, c -> all[i][n] += c } }
         }
-        // Fair dice go over 60 about once in a hundred billion runs.
-        for (counts in all) { val even = counts.sum() / 6.0; assertTrue(counts.sumOf { (it - even) * (it - even) / even } < 60, counts.toList().toString()) }
+        // After two sixes a third can't come, so 7 of 43 rolls are sixes. Fair dice go over 60 about once in a hundred billion runs.
+        for (counts in all) {
+            val chance = List(6) { if (it == 5) 7 / 43.0 else 7.2 / 43.0 }
+            assertTrue(counts.withIndex().sumOf { (i, c) -> val due = counts.sum() * chance[i]; (c - due) * (c - due) / due } < 60, counts.toList().toString())
+        }
     }
 
     @Test fun sharpBotsBeatNormalOnes() {
