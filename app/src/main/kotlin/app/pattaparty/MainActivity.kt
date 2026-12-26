@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun visit(url: String, name: String, face: Int) {
+    private fun visit(url: String, name: String, face: Int, colour: String) {
         val to = Uri.parse(url)
         if (to.scheme != "http" || to.host.isNullOrEmpty()) return
         nearby.stop()
@@ -129,7 +129,7 @@ class MainActivity : Activity() {
         nearby.use(to.host)
         // A page served by another phone gets no access to this one.
         web.removeJavascriptInterface("App")
-        web.loadUrl("http://${to.host}:${if (to.port > 0) to.port else 8080}/#app=1&name=${Uri.encode(name)}&face=$face")
+        web.loadUrl("http://${to.host}:${if (to.port > 0) to.port else 8080}/#app=1&name=${Uri.encode(name)}&face=$face&colour=${Uri.encode(colour)}")
     }
 
     @SuppressLint("GestureBackNavigation") // newer versions use the callback registered in onCreate
@@ -221,7 +221,7 @@ class MainActivity : Activity() {
         fun stopFind() = nearby.stop()
 
         @JavascriptInterface
-        fun join(url: String, name: String, face: Int) = runOnUiThread { visit(url, name, face) }
+        fun join(url: String, name: String, face: Int, colour: String) = runOnUiThread { visit(url, name, face, colour) }
 
         @JavascriptInterface
         fun reports() = Reports.state

@@ -29,9 +29,9 @@
     draw(m) { board.setAttribute("viewBox", `-.25 -.25 ${m.cols+.5} ${m.rows+.6}`); board.parentNode.style.setProperty("--ratio", (m.cols+.5) / (m.rows+.6)); this.paint(m.cells.map((c,i) => m.events.some(e => e.cell === i) ? -1 : c)); },
     paint(cells) {
       let h = rect(-.05, -.05, S.cols+.1, S.rows+.1, "#1d1726", .3) + '<g class="discs">';
-      cells.forEach((s,i) => { if (s >= 0) h += `<g transform="${put(i)}">${disc(COLOURS[s])}</g>`; });
+      cells.forEach((s,i) => { if (s >= 0) h += `<g transform="${put(i)}">${disc(this.seat(s))}</g>`; });
       h += "</g>" + front(S.cols, S.rows);
-      if (S.hints && myTurn()) for (let c = 0; c < S.cols; c++) { let r = S.rows - 1; while (r >= 0 && cells[r * S.cols + c] >= 0) r--; if (r >= 0) h += `<circle class="aim" cx="${c+.5}" cy="${r+.5}" r=".3" fill="none" stroke="${TONE[COLOURS[P(S.turn).slot]][0]}" stroke-width=".07" stroke-dasharray=".16 .12"/>`; }
+      if (S.hints && myTurn()) for (let c = 0; c < S.cols; c++) { let r = S.rows - 1; while (r >= 0 && cells[r * S.cols + c] >= 0) r--; if (r >= 0) h += `<circle class="aim" cx="${c+.5}" cy="${r+.5}" r=".3" fill="none" stroke="${TONE[this.k(S.turn)][0]}" stroke-width=".07" stroke-dasharray=".16 .12"/>`; }
       if (S.line.length) for (const i of S.line) { const [x,y] = at(i); h += `<circle class="winner" cx="${x}" cy="${y}" r=".43" fill="none" stroke="#fff" stroke-width=".1"/>`; }
       else if (S.last >= 0 && cells[S.last] >= 0) { const [x,y] = at(S.last); h += `<circle cx="${x}" cy="${y}" r=".43" fill="none" stroke="#fff6e4" stroke-width=".05"/>`; }
       board.innerHTML = h;
@@ -40,7 +40,7 @@
     async play(ev) {
       for (const e of ev) if (e.type === "drop" && S) {
         for (const a of board.querySelectorAll(".aim")) a.remove();
-        const [,y] = at(e.cell), ms = 130 + Math.sqrt(y) * 170, g = svgEl("g", board.querySelector(".discs"), `<g>${disc(COLOURS[P(e.player).slot])}</g>`); g.setAttribute("transform", put(e.cell));
+        const [,y] = at(e.cell), ms = 130 + Math.sqrt(y) * 170, g = svgEl("g", board.querySelector(".discs"), `<g>${disc(this.k(e.player))}</g>`); g.setAttribute("transform", put(e.cell));
         if (!calm) g.firstChild.animate([{transform:`translateY(${-y-.6}px)`, easing:"cubic-bezier(.5,0,1,.7)"},{transform:"none",offset:.75,easing:"ease-out"},{transform:"translateY(-.16px)",offset:.87,easing:"ease-in"},{transform:"none"}], {duration:ms*1.3});
         await wait(ms); beep([170,130], "triangle", .16); if (feels(e.player)) buzz(35); await wait(ms*.3 + 60);
       }

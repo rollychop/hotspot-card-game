@@ -40,6 +40,10 @@ The APK for Android 8 or newer is on [Releases](https://github.com/rollychop/hot
 
 The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. In Ludo nobody gets three sixes in a row: a third one is rolled again as 1 to 5. After Ludo or Snakes and Ladders, **Dice rolls** on the results screen shows how often each player rolled each number.
 
+### Colours
+
+Each person can pick the colour they play as, for games against bots and with friends. The pick stays on their phone: there, whoever sits in that colour swaps with them (`seatColour` in `app.js`). The table only knows seats, so two people can both be blue on their own screens. Pass and play keeps the seats' colours because everyone shares one screen.
+
 ### Adding a game
 
 1. Write the rules and bots, with tests. A board game for up to 4 players extends `BoardGame`, like `Dots.kt`; anything else is a `Match`.

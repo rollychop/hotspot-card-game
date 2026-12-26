@@ -11,7 +11,7 @@ function boardScreen(id, label, ratio = 1) {
 function boardGame(id, g) {
   const box = $(id), stat = box.querySelector(".bstat"), colours = g.colours || COL4;
   let key = "", queue = Promise.resolve(), waiting = 0, shown = "";
-  const k = pid => colours[P(pid).slot] || "R";
+  const seat = slot => seatColour(slot, colours), k = pid => seat(P(pid).slot) || "R";
   const note = t => { stat.textContent = t; };
   function chips() {
     const at = {}, die = $("die"), dice = g.dice && S.phase === "playing";
@@ -41,9 +41,9 @@ function boardGame(id, g) {
   }
   const all = () => { g.sync(); chips(); status(); };
   Object.assign(g, {
-    k, note, colour: (i,n) => colours[n === 2 ? i * 2 : i],
+    k, note, seat, colour: (i,n) => colours[n === 2 ? i * 2 : i],
     update(m, old, fresh) {
-      const next = m.round + JSON.stringify(m.order) + (m.local || m.you);
+      const next = m.round + JSON.stringify(m.order) + (m.local || m.you) + me.colour;
       // A move may arrive while the last one is still playing out, so they queue. After a long gap, jump to the present.
       waiting++;
       return queue = queue.catch(() => {}).then(async () => {
