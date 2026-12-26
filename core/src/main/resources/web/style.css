@@ -263,6 +263,7 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .mode b{display:block;font-size:19px;line-height:1.2}.mode small{display:block;color:var(--dim);font-size:14.5px;font-weight:500;line-height:1.25}
 .people{display:grid;gap:12px}.person{display:flex;align-items:center;gap:12px}
 .person .av{background:var(--pc,var(--ink3));padding:0;width:50px;height:50px}
+.person small{color:var(--dim);font-size:14.5px}
 .person input{flex:1;min-width:0;text-align:left;height:50px}
 .count3 button{min-height:52px;font-size:17px}
 #hand.shut .card .face{background:var(--ink)}#hand.shut .card .face>*{visibility:hidden}#hand.shut .card{filter:none!important}

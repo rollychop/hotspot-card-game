@@ -12,7 +12,7 @@ Party games for people in the same room. One Android phone hosts the table; ever
 
 ## Play
 
-Every game has three ways to play: with friends on their own phones, **Pass and play** for 2 to 4 people sharing one phone, and **Practice with bots**. To play with friends:
+Every game has three ways to play: with friends on their own phones, **Pass and play** for 2 to 4 people sharing one phone, and **Practice with bots** for you and 1 to 3 bots. To play with friends:
 
 1. Install the app on the host's phone, open it and pick a game.
 2. Turn on that phone's hotspot, or put everyone on the same Wi-Fi.

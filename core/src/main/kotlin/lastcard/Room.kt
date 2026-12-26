@@ -165,7 +165,7 @@ class Room(
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
             "hints" -> if (p.host) hints = m.flag("on")
-            "solo" -> if (p.host && match == null) error = solo()
+            "solo" -> if (p.host && match == null) error = practice(p, m)
             "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
             "lobby" -> if (p.host && (!playing || m.stopping)) { stop(); resetIfDone() }
@@ -234,28 +234,35 @@ class Room(
         for (p in players) { p.score = 0; p.wins = 0; p.played = 0 }
     }
 
-    private fun solo(): String? {
+    private fun practice(host: Player, m: JsonObject): String? {
+        val bots = m.people("bots")
+        if (bots.size !in 1..3) return "Pick 2, 3 or 4 players"
         solo = true
         onTable(null)
-        while (players.size <= kind.bots) addBot()
+        players.removeAll { it !== host }
+        bots.forEachIndexed { i, x -> players += Player("p${nextId++}", "bot", unique(x.name("Bot ${i + 1}")), false, true, x.face(i + 1)) }
         return start()
     }
 
     private fun passAndPlay(host: Player, m: JsonObject): String? {
-        val people = (m["people"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val people = m.people("people")
         if (people.size !in 2..4) return "Pick 2, 3 or 4 players"
         solo = true
         local = true
         onTable(null)
         players.removeAll { it !== host }
         people.forEachIndexed { i, x ->
-            val name = tidy(x.str("name").orEmpty()).ifEmpty { "Player ${i + 1}" }
-            val face = (x.int("face") ?: i).coerceIn(0, FACES - 1)
+            val name = x.name("Player ${i + 1}")
+            val face = x.face(i)
             if (i == 0) { host.name = name; host.face = face }
             else players += Player("p${nextId++}", "local", unique(name), false, false, face, local = true)
         }
         return start()
     }
+
+    private fun JsonObject.people(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    private fun JsonObject.name(fallback: String) = tidy(str("name").orEmpty()).ifEmpty { fallback }
+    private fun JsonObject.face(fallback: Int) = (int("face") ?: fallback).coerceIn(0, FACES - 1)
 
     /** The app is closing: tell everyone, so nobody keeps looking for the table. */
     suspend fun shut() = lock.withLock { close() }

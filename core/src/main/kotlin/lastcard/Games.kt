@@ -28,8 +28,8 @@ interface Match {
     fun seat(out: JsonObjectBuilder, player: String)
 }
 
-/** [max] is how many can play at once; the rest of the table watches. [bots] is how many you meet in practice. */
-enum class GameKind(val id: String, val max: Int, val bots: Int = 3) {
+/** [max] is how many can play at once; the rest of the table watches. */
+enum class GameKind(val id: String, val max: Int) {
     CARDS("cards", 6) {
         override fun tidy(m: JsonObject) = buildJsonObject {
             put("stack", m.flag("stack")); put("drawUntil", m.flag("drawUntil")); put("sevenZero", m.flag("sevenZero"))
@@ -65,7 +65,7 @@ enum class GameKind(val id: String, val max: Int, val bots: Int = 3) {
 
         override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) = Dots(players, first, rules.int("size")!!)
     },
-    FOUR("four", 4, bots = 1) {
+    FOUR("four", 4) {
         override fun tidy(m: JsonObject) = buildJsonObject {
             put("timer", m.pick("timer", 20, 0, 40)); put("level", m.pick("level", 1, 0, 2))
         }

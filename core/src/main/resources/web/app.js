@@ -32,7 +32,7 @@ function setHints(on) { store.set("hints", on ? "1" : "0"); if (S) { S.hints = o
 
 /* ---- connection ---- */
 let ws, S = null, lastSeen = 0, stopped = true, retry = 0, sayName = "";
-let opening = null; // the host picked {game, solo} and is waiting for a seat
+let opening = null; // the host picked {game, bots or people} and is waiting for a seat
 let due = 0; // runs out when the table doesn't answer
 const isOpen = () => !!ws && ws.readyState === 1;
 /* The table answers everything a person does, so silence means the connection is dead, even if the browser hasn't noticed. */
@@ -167,16 +167,34 @@ function chooseHow(game) {
     s.append(el("h2","",GAMES[game].name));
     s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {})));
     s.append(mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game)));
-    s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots",`Just you against ${GAMES[game].rivals || "three bots"}`, () => openTable(game, {solo:true})));
+    s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots","You and 1 to 3 bots", () => soloSetup(game)));
     s.append(btn("link","How to play", () => how(game)));
   });
 }
-/* Pass and play: how many people, and who they are. */
+/* Pass and play, and practice, are set up the same way: how many play, and who they are. */
 function passSetup(game) {
-  const saved = store.json("pass"), people = saved.people || [], g = GAMES[game]; let n = saved.n || 2;
+  const saved = store.json("pass"), people = saved.people || [];
   while (people.length < 4) { const i = people.length; people.push({name: i ? "" : me.name, face: i ? (me.face + i * 3) % FACE.length : me.face}); }
+  playersSheet(game, "Pass and play", saved.n || 2, people, i => "Player " + (i+1), {
+    save: n => store.set("pass", JSON.stringify({n, people})),
+    start: list => openTable(game, {people:list}),
+    rules: () => houseRules(game, () => passSetup(game))
+  });
+}
+const BOTS = ["Asha","Kabir","Mira"];
+function soloSetup(game) {
+  const saved = store.json("solo"), bots = saved.bots || BOTS.map((name,i) => ({name, face:(me.face + (i+1) * 3) % FACE.length}));
+  playersSheet(game, "Practice with bots", saved.n || 2, [me, ...bots], i => i ? BOTS[i-1] : "Your name", {
+    bots: true,
+    save: n => { saveMe(); store.set("solo", JSON.stringify({n, bots})); },
+    start: list => openTable(game, {bots:list.slice(1)}),
+    rules: () => houseRules(game, () => soloSetup(game), true)
+  });
+}
+function playersSheet(game, title, n, people, fallback, how) {
+  const g = GAMES[game];
   sheet("info", s => {
-    s.append(el("h2","","Pass and play"));
+    s.append(el("h2","",title));
     const seg = el("div","seg count3"), list = el("div","people");
     const draw = () => {
       seg.textContent = ""; for (const k of [2,3,4]) { const b = btn("", k + " players", () => { n = k; draw(); }); b.setAttribute("aria-pressed", n === k); seg.append(b); }
@@ -184,13 +202,15 @@ function passSetup(game) {
       for (let i = 0; i < n; i++) {
         const p = people[i], row = el("div","person"), f = btn("av", FACE[p.face], () => { p.face = (p.face + 1) % FACE.length; f.textContent = FACE[p.face]; }); f.setAttribute("aria-label", `Change face of player ${i+1}`);
         if (g.colour) f.style.setProperty("--pc", `var(--${g.colour(i, n)})`);
-        const inp = el("input"); inp.maxLength = 14; inp.value = p.name; inp.placeholder = "Player " + (i+1); inp.setAttribute("aria-label","Name of player " + (i+1)); inp.oninput = () => { p.name = inp.value; };
-        row.append(f, inp); list.append(row);
+        const inp = el("input"); inp.maxLength = 14; inp.value = p.name; inp.placeholder = fallback(i); inp.setAttribute("aria-label","Name of player " + (i+1)); inp.oninput = () => { p.name = inp.value; };
+        row.append(f, inp); if (how.bots && i) row.append(el("small","","Bot")); list.append(row);
       }
     };
     draw(); s.append(seg, list);
-    s.append(btn("big","Start", () => { store.set("pass", JSON.stringify({n, people})); openTable(game, {people: people.slice(0, n).map((p,i) => ({name: p.name.trim() || "Player " + (i+1), face: p.face}))}); }),
-      btn("link","House rules", () => { store.set("pass", JSON.stringify({n, people})); houseRules(game, () => passSetup(game)); }));
+    s.append(btn("big","Start", () => {
+      if (how.bots) { me.name = me.name.trim(); if (!me.name) { list.querySelector("input").focus(); return toast("Type your name first"); } }
+      how.save(n); how.start(people.slice(0, n).map((p,i) => ({name: p.name.trim() || fallback(i), face: p.face})));
+    }), btn("link","House rules", () => { how.save(n); how.rules(); }));
   });
 }
 function openTable(game, how) {
@@ -260,8 +280,8 @@ function update(m) {
   const old = S; S = m; stayAwake();
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
-    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
-    hideLobbyUntil = o.solo || o.people ? Date.now() + 1500 : 0;
+    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.bots) send({t:"solo", bots:o.bots}); if (o.people) send({t:"local", people:o.people});
+    hideLobbyUntil = o.bots || o.people ? Date.now() + 1500 : 0;
   }
   opening = null;
   if (m.phase === "lobby") { document.body.removeAttribute("data-s"); closeModal("over"); turnKey = ""; if (Date.now() > hideLobbyUntil) { renderLobby(); show("lobby"); } return; }
@@ -376,8 +396,9 @@ function endSheet() {
 function leaveTable() { closeModal(); if (inApp && (!ws || ws.readyState !== 1)) goHome(); else send({t:"leave"}); }
 $("endBtn").onclick = endSheet;
 /* Works in the lobby, and before a game from the saved choices. `back` is where Done leads. */
-function houseRules(game, back) {
-  const g = GAMES[game], r = S ? {...S.rules} : {...g.standard, ...store.json("rules." + game)};
+/* [back] is the setup sheet it was opened from, before there is a table. */
+function houseRules(game, back, bots) {
+  const g = GAMES[game], r = S ? {...S.rules} : {timer:20, level:1, ...g.standard, ...store.json("rules." + game)};
   const save = () => { store.set("rules." + game, JSON.stringify(r)); if (S) send({t:"rules", ...r}); };
   sheet("info", s => {
     s.append(el("h2","","House rules"));
@@ -386,8 +407,8 @@ function houseRules(game, back) {
     for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(); }));
     else choice(o.title, o.key, o.list);
     if (!g.luck) s.append(hintsToggle());
-    if (!back) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
-    if (!back && !g.luck) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
+    if (!back || bots) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
+    if ((!back || bots) && !g.luck) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
     s.append(btn("big","Done", () => back ? back() : closeModal()));
   });
 }

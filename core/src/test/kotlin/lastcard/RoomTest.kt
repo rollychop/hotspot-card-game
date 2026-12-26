@@ -118,4 +118,22 @@ class RoomTest {
         assertEquals(turn, last(a).text("turn"))
         scope.cancel()
     }
+
+    @Test fun practiceSeatsTheBotsYouPicked() = runBlocking {
+        val scope = CoroutineScope(Job())
+        for (game in GameKind.entries) for (count in 1..3) {
+            val room = Room(scope, "secret", { emptyList() })
+            val a = Conn()
+            val host = room.hello(a, "token-host", "Asha", "secret", 0, null)!!
+            room.handle(host, say("t" to "game", "game" to game.id))
+            room.handle(host, say("t" to "solo")) // refused: no bots listed
+            room.handle(host, buildJsonObject { put("t", "solo"); putJsonArray("bots") { repeat(count) { add(buildJsonObject { put("name", "Asha"); put("face", it) }) } } })
+            last(a).let {
+                assertEquals("playing", it.text("phase")); assertEquals("true", it.text("solo"))
+                assertEquals(listOf("Asha", "Asha 2", "Asha 3", "Asha 4").take(count + 1), it.getValue("players").jsonArray.map { p -> p.jsonObject.text("name") })
+                assertEquals(count, it.getValue("players").jsonArray.count { p -> p.jsonObject.text("bot") == "true" })
+            }
+        }
+        scope.cancel()
+    }
 }
