@@ -52,11 +52,11 @@ enum class GameKind(val id: String, val max: Int) {
     },
     SNAKES("snakes", 4) {
         override fun tidy(m: JsonObject) = buildJsonObject {
-            put("exact", m.pick("exact", 1, 0)); put("six", m.pick("six", 1, 0)); put("timer", m.pick("timer", 20, 0, 40))
+            put("exact", m.pick("exact", 1, 0)); put("timer", m.pick("timer", 20, 0, 40))
         }
 
         override fun start(players: List<String>, rng: Random, first: Int, rules: JsonObject) =
-            Snakes(players, rng, first, rules.int("exact") == 1, rules.int("six") == 1)
+            Snakes(players, rng, first, rules.int("exact") == 1)
     },
     DOTS("dots", 4) {
         override fun tidy(m: JsonObject) = buildJsonObject {

@@ -153,7 +153,6 @@ async function ludoPlay(ev) {
       await wait(640); note(`${w} rolled ${e.n}`); if (cap) cap.textContent = `Rolled ${e.n}`; await wait(260);
     }
     if (e.type === "stuck") { note(`${w} rolled ${ev[0].n}, no move`); await wait(550); }
-    if (e.type === "sixes") { note(`Three sixes in a row, ${you ? "you lose your" : w + " loses the"} turn`); await wait(900); }
     if (e.type === "move" && t) {
       if (e.from < 0) { t.place = 0; hop(t, 300, 1); beep([400,600]); if (feels(e.player)) buzz(30); await wait(320); }
       else for (let p = e.from + 1; p <= e.to; p++) { t.place = p; hop(t, 170); beep([320 + p*6], "sine", .1); if (feels(e.player)) buzz(TICK); await wait(180); }
@@ -181,8 +180,9 @@ GAMES.ludo = {
   standard: {goal:1},
   options: [{key:"goal", title:"To win, bring home", list:[[1,"1 token"],[2,"2 tokens"],[4,"All 4"]], say: v => v === 4 ? "bring all 4 home" : `quick, bring ${v} home`}],
   how: ["Bring tokens home before anyone else: one in a quick game, all four in a full one. The host picks. Shorter games start with one token already out.",
-    "Roll a six to bring a token out of your yard. A six also gives you another roll, but three in a row lose your turn.",
+    "Roll a six to bring a token out of your yard. A six also gives you another roll. Nobody gets three sixes in a row: the third roll is always 1 to 5.",
     "Land on a rival's token to send it back to its yard and roll again. Tokens on a star or a start square are safe.",
+    "Your own tokens can share a star or your coloured path home, but no other square. So a new one can't come out while another is on your start square.",
     "Go once around the board, then up your own colour. You need the exact number to get home, and getting home gives you another roll.",
     "When only one token can move, it moves by itself."],
   update(m, old, fresh) {
@@ -208,7 +208,7 @@ GAMES.ludo = {
     const t = el("table","rolls"), line = (head, cells, tag) => { const r = el("tr"); r.append(head, ...cells.map(c => el(tag, "", c))); t.append(r); return r; };
     line(el("td"), [1,2,3,4,5,6,"All"], "th");
     for (const id of S.order) { const p = P(id); if (!p.rolls) continue; const h = el("th","who"); h.append(el("i"), el("span","",who(id))); line(h, [...p.rolls, p.rolls.reduce((a,b) => a + b, 0)], "td").style.setProperty("--pc", C(LCOL[p.slot])); }
-    box.append(t, el("p","mid","Every roll is random, with the same 1 in 6 chance for each number and each player. In a short game the counts can still be uneven."));
+    box.append(t, el("p","mid","Every roll is random, with the same chances for every player: 1 in 6 for each number." + (S.game === "ludo" ? " The one exception is the roll after two sixes in a row, which is always 1 to 5, so sixes come up slightly less often." : "") + " In a short game the counts can still be uneven."));
   }},
   spot(id) { const c = document.querySelector(`.lchip[data-id="${id}"]`); return (c || $("die")).getBoundingClientRect(); },
 };

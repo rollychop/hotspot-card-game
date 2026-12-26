@@ -230,6 +230,7 @@ button.row{width:100%;text-align:left}.row .name small{display:block;color:var(-
 .bbox{width:min(100%,calc((100vh - 270px)*var(--ratio)),620px);aspect-ratio:var(--ratio)}
 .bbox svg{width:100%;height:100%;display:block;overflow:visible;touch-action:manipulation}
 .num{font:700 .27px Baloo,sans-serif;fill:#6b5a45}
+.num.wait{font-size:.4px}
 .lchip .av .shape{position:absolute;right:-6px;bottom:-4px;width:22px;height:22px;padding:4px;border-radius:50%;background:var(--cream)}.shape svg{display:block;width:100%;height:100%}
 .aim,.winner{animation:aim .7s infinite alternate ease-in-out}
 @keyframes aim{from{opacity:.25}to{opacity:.9}}
