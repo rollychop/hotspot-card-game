@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
     private var home: Uri? = null
     /** The friend's table on screen, or null at our own. */
     private var visiting: Uri? = null
+    private var visitFrom = 0L
     private val bridge = Bridge()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -60,7 +62,8 @@ class MainActivity : Activity() {
         showHome()
     }
 
-    private fun showHome() {
+    private fun showHome(failed: Boolean = false) {
+        if (visiting != null) Reports.event(if (failed) "join_failed" else "visit_end", JSONObject().put("seconds", (SystemClock.elapsedRealtime() - visitFrom) / 1000))
         visiting = null
         nearby.use(null)
         web.addJavascriptInterface(bridge, "App")
@@ -75,7 +78,7 @@ class MainActivity : Activity() {
         if (to.scheme != "http" || to.host.isNullOrEmpty()) return
         nearby.stop()
         visiting = to
-        Reports.event("join_table")
+        visitFrom = SystemClock.elapsedRealtime()
         nearby.use(to.host)
         // A page served by another phone gets no access to this one.
         web.removeJavascriptInterface("App")
@@ -126,9 +129,13 @@ class MainActivity : Activity() {
             return request.url.host != (visiting ?: home)?.host
         }
 
+        override fun onPageFinished(view: WebView, url: String) {
+            if (visiting == null) Reports.ready()
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame || visiting == null) return
-            showHome()
+            showHome(failed = true)
             if (!isFinishing) AlertDialog.Builder(this@MainActivity)
                 .setTitle(R.string.no_table_title).setMessage(R.string.no_table_text)
                 .setPositiveButton(android.R.string.ok, null).show()
@@ -171,6 +178,9 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun event(name: String, details: String) = Reports.event(name, JSONObject(details))
+
+        @JavascriptInterface
+        fun about(groups: String) = Reports.about(JSONObject(groups))
 
         @JavascriptInterface
         fun problem(kind: String, text: String, stack: String) = Reports.problem(PageError(kind, text, stack))

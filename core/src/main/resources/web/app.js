@@ -28,7 +28,7 @@ const saveMe = () => { store.set("name", me.name); store.set("face", me.face); }
 
 /* Move hints point out the cards and tokens that can be played. Off unless the host turns them on, and then for the whole table. */
 const hintsOn = () => S ? S.hints : store.get("hints") === "1";
-function setHints(on) { store.set("hints", on ? "1" : "0"); if (S) { S.hints = on; send({t:"hints", on}); } }
+function setHints(on) { store.set("hints", on ? "1" : "0"); Report.setting("hints", on); if (S) { S.hints = on; send({t:"hints", on}); } }
 
 /* ---- connection ---- */
 let ws, S = null, lastSeen = 0, stopped = true, retry = 0, sayName = "";
@@ -78,7 +78,7 @@ addEventListener("pagehide", () => send({t:"away", why:"closed"}));
 addEventListener("pageshow", e => { if (e.persisted) wake(); });
 addEventListener("online", wake);
 
-function show(id) { for (const s of ["home","join","lobby","game","end"]) $(s).hidden = s !== id; }
+function show(id) { Report.under(id === "game" ? S.game : id === "join" ? "name" : id); for (const s of ["home","join","lobby","game","end"]) $(s).hidden = s !== id; }
 function finish(title, text, button) {
   stopped = true; S = null; closeModal(); offline(false); answered(); stayAwake();
   $("endh").textContent = title; $("endp").textContent = text; $("endb").textContent = button; $("endhome").hidden = !inApp; show("end");
@@ -144,13 +144,13 @@ function showHome() {
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
-  if (Report.state() === "ask" && !modalKind) askReports();
+  if (Report.state() === "ask" && !modalKind) askReports(); else Report.about();
 }
 /* Asked once, on the first home screen. Both answers are equally easy, and Settings can change it. */
 function askReports() {
-  const answer = on => () => { Report.choose(on); closeModal(); };
+  const answer = on => () => { closeModal(); Report.choose(on, "question"); };
   sheet("reports", s => s.append(el("h2","","Help us fix and improve the games?"),
-    el("p","mid","The app can send crash reports and which games get played to the makers, through Google Firebase. Never your name. You can change this in Settings."),
+    el("p","mid","The app can send crash reports and how it is used, such as which games get played, to the makers through Google Firebase. Never your name. You can change this in Settings."),
     btn("soft","Yes, send them", answer(true)), btn("soft","No thanks", answer(false)), btn("link","Privacy", () => App.privacy())), true);
 }
 $("settingsBtn").onclick = settings;
@@ -161,17 +161,19 @@ function toggle(title, text, on, set) {
 }
 const hintsToggle = () => toggle("Move hints", "Point out the moves you can make, for everyone", hintsOn(), setHints);
 function settings() {
+  Report.screen("settings");
   sheet("info", s => {
     s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
     if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
     if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
-    if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and play counts", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on)));
+    if (!["none","ask"].includes(Report.state())) s.append(toggle("Crash reports and app use", "Help the makers fix and improve the games", Report.state() === "on", on => Report.choose(on, "settings")));
     s.append(btn("big","Done", dismiss));
   });
 }
-$("privacyBtn").onclick = () => App.privacy();
+$("privacyBtn").onclick = () => { Report.event("privacy_open"); App.privacy(); };
 const mode = (icon, title, text, f, cls = "") => { const b = btn("mode " + cls, null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); return b; };
 function chooseHow(game) {
+  Report.screen("ways_to_play"); Report.event("pick_game", {game});
   sheet("info", s => {
     s.append(el("h2","",GAMES[game].name));
     s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {})));
@@ -182,6 +184,7 @@ function chooseHow(game) {
 }
 /* Pass and play, and practice, are set up the same way: how many play, and who they are. */
 function passSetup(game) {
+  Report.screen("pass_and_play_setup");
   const saved = store.json("pass"), people = saved.people || [];
   while (people.length < 4) { const i = people.length; people.push({name: i ? "" : me.name, face: i ? (me.face + i * 3) % FACE.length : me.face}); }
   playersSheet(game, "Pass and play", saved.n || 2, people, i => "Player " + (i+1), {
@@ -192,6 +195,7 @@ function passSetup(game) {
 }
 const BOTS = ["Asha","Kabir","Mira"];
 function soloSetup(game) {
+  Report.screen("bots_setup");
   const saved = store.json("solo"), bots = saved.bots || BOTS.map((name,i) => ({name, face:(me.face + (i+1) * 3) % FACE.length}));
   playersSheet(game, "Practice with bots", saved.n || 2, [me, ...bots], i => i ? BOTS[i-1] : "Your name", {
     bots: true,
@@ -231,19 +235,22 @@ function openTable(game, how) {
 /* Finding tables nearby is the app's job; it reports back through onTables. */
 let tablesBox = null;
 $("joinBtn").onclick = () => { if (me.name) findTables(); else profile("Continue", () => { showHome(); findTables(); }); };
+let searching = 0; // when the search began, until it finds a table
 function findTables() {
+  Report.screen("find_table"); Report.event("table_search"); searching = Date.now();
   sheet("find", s => {
     s.append(el("h2","","Join a friend's table"), el("p","mid","Connect to your friend's hotspot or the same Wi-Fi. Their table shows up here."));
     tablesBox = el("div","tables"); s.append(tablesBox); window.onTables([]);
     const f = el("form","addr"), i = el("input"); i.placeholder = "Or type the address"; i.setAttribute("aria-label","Table address"); i.inputMode = "url"; i.autocomplete = "off"; i.autocapitalize = "off";
     const b = el("button","soft","Join"); f.append(i, b); s.append(f);
-    f.onsubmit = e => { e.preventDefault(); const a = i.value.trim().replace(/^https?:\/\//,"").replace(/\/.*$/,""); if (!/^[\w.-]+(:\d+)?$/.test(a)) return toast("Type the address shown on your friend's phone, like 192.168.43.1:8080"); App.join("http://" + (a.includes(":") ? a : a + ":8080"), me.name, me.face); };
+    f.onsubmit = e => { e.preventDefault(); const a = i.value.trim().replace(/^https?:\/\//,"").replace(/\/.*$/,""); if (!/^[\w.-]+(:\d+)?$/.test(a)) return toast("Type the address shown on your friend's phone, like 192.168.43.1:8080"); Report.event("join_table", {from: "typed"}); App.join("http://" + (a.includes(":") ? a : a + ":8080"), me.name, me.face); };
   });
   App.find();
 }
 window.onTables = list => {
   if (!tablesBox || modalKind !== "find") return; tablesBox.textContent = "";
-  for (const t of list) { const g = GAMES[t.game]; tablesBox.append(btn("row", null, () => App.join(t.url, me.name, me.face))); const r = tablesBox.lastChild; const n = el("div","name",t.host + "'s table"); n.append(el("small","",`${g ? g.name : "Game"}, ${t.players} of ${t.max} seated`)); r.append(n, el("b","","Join")); }
+  if (list.length && searching) { Report.event("table_found", {seconds: since(searching), tables: list.length}); searching = 0; }
+  for (const t of list) { const g = GAMES[t.game]; tablesBox.append(btn("row", null, () => { Report.event("join_table", {from: "list"}); App.join(t.url, me.name, me.face); })); const r = tablesBox.lastChild; const n = el("div","name",t.host + "'s table"); n.append(el("small","",`${g ? g.name : "Game"}, ${t.players} of ${t.max} seated`)); r.append(n, el("b","","Join")); }
   if (!list.length) tablesBox.append(el("p","mid looking","Looking for tables…"));
 };
 
@@ -261,7 +268,7 @@ function confetti() {
     e.animate([{transform:"translateY(-10vh) rotate(0)"},{transform:`translate(${Math.random()*120-60}px,110vh) rotate(${Math.random()*900-450}deg)`}], {duration:1800+Math.random()*1600, delay:Math.random()*500, easing:"cubic-bezier(.3,.2,.7,1)", fill:"backwards"}).onfinish = () => e.remove(); }
 }
 let ac, muted = store.get("muted") === "1";
-function setMuted(m) { muted = m; store.set("muted", m ? "1" : "0"); }
+function setMuted(m) { muted = m; store.set("muted", m ? "1" : "0"); Report.setting("sound", !m); }
 document.addEventListener("pointerdown", () => { if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch {} if (ac && ac.state === "suspended") ac.resume(); });
 function beep(notes, type="triangle", vol=.12) {
   if (muted || !ac || ac.state !== "running") return;
@@ -270,7 +277,7 @@ function beep(notes, type="triangle", vol=.12) {
 }
 /* Vibration: a tick for each tap, and a pattern for what happens to you. iPhone browsers have none. */
 let still = store.get("still") === "1";
-function setStill(v) { still = v; store.set("still", v ? "1" : "0"); }
+function setStill(v) { still = v; store.set("still", v ? "1" : "0"); Report.setting("vibration", !v); }
 const buzz = p => { if (!still && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
 const TICK = 12;
 document.addEventListener("click", e => { if (e.target.closest("button,[role=button]")) buzz(TICK); }, true);
@@ -288,7 +295,7 @@ let turnKey = "";
 function update(m) {
   const old = S; S = m; stayAwake(); Report.follow(m, old);
   if (opening && m.phase === "lobby") {
-    const o = opening; opening = null;
+    const o = opening; opening = null; if (!o.bots && !o.people) Report.open(o.game);
     send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.bots) send({t:"solo", bots:o.bots}); if (o.people) send({t:"local", people:o.people});
     hideLobbyUntil = o.bots || o.people ? Date.now() + 1500 : 0;
   }
@@ -325,19 +332,20 @@ function clock(m) {
 
 /* ---- lobby ---- */
 let urlIx = 0;
+const hotspot = () => { Report.event("hotspot_settings"); App.hotspot(); };
 function inviteBox(box) {
   box.textContent = "";
   if (!S.urls.length) {
     box.append(el("div","url", S.host ? "Turn on your hotspot" : "Looking for the network"), el("p","", "Or connect to Wi-Fi. The code for your friends appears here by itself."));
-    if (window.App) box.append(btn("soft","Open hotspot settings", () => App.hotspot()));
+    if (window.App) box.append(btn("soft","Open hotspot settings", hotspot));
     return;
   }
   const u = S.urls[urlIx % S.urls.length];
   const i = el("img"); i.alt = "QR code to join"; i.src = "/qr.svg?u=" + encodeURIComponent(u); box.append(i);
   box.append(el("div","url", u.replace("http://","")), el("p","", "Friends join this phone's hotspot or the same Wi-Fi, then scan this with their camera."));
-  if (S.urls.length > 1) box.append(btn("link","Page won't open? Try another address", () => { urlIx++; inviteBox(box); }));
+  if (S.urls.length > 1) box.append(btn("link","Page won't open? Try another address", () => { Report.event("other_address"); urlIx++; inviteBox(box); }));
   else box.append(el("p","", "Page won't open? Turn off mobile data on that phone."));
-  if (window.App && S.host) box.append(btn("soft","Hotspot settings", () => App.hotspot()));
+  if (window.App && S.host) box.append(btn("soft","Hotspot settings", hotspot));
 }
 // Any tap brings back a player the table marked as away.
 document.addEventListener("pointerdown", () => { if (S && !stopped && !P(S.you).on) send({t:"here"}); });
@@ -365,7 +373,7 @@ function renderLobby() {
     box.append(s);
   }
   if (S.players.length > S.plays) box.append(el("p","watch",`${S.plays} play at a time. The others watch and play next.`));
-  else if (S.players.length < S.max) box.append(S.host ? btn("seat empty","+ Add a bot", () => send({t:"addBot"})) : el("div","seat empty","Open seat"));
+  else if (S.players.length < S.max) box.append(S.host ? btn("seat empty","+ Add a bot", () => { Report.event("add_bot", {game: S.game}); send({t:"addBot"}); }) : el("div","seat empty","Open seat"));
   const rr = $("rulesRow"); rr.textContent = ""; const w = el("span"); w.append(el("b","","House rules"), el("small","",ruleSummary() || "Standard rules")); rr.append(w); if (S.host) rr.append(el("u","","Change"));
   rr.disabled = !S.host; rr.onclick = () => houseRules(S.game);
   const f = $("lfoot"), n = S.players.length; f.textContent = "";
@@ -375,7 +383,7 @@ function renderLobby() {
   } else { f.append(el("p","", `Waiting for ${hostName()} to start`), btn("link","Leave the table", endSheet)); }
 }
 const hostName = () => (S.players.find(p => p.host) || {name:"the host"}).name;
-function setGame(id) { send({t:"game", game:id}); send({t:"rules", ...store.json("rules." + id)}); }
+function setGame(id) { Report.event("change_game", {from: S.game, game: id}); send({t:"game", game:id}); send({t:"rules", ...store.json("rules." + id)}); }
 function changeGame() {
   sheet("info", s => { s.append(el("h2","","Change game")); for (const id in GAMES) s.append(btn(id === S.game ? "big" : "soft", GAMES[id].name, () => { closeModal(); if (id !== S.game) setGame(id); }));
     if (S.players.some(p => p.score)) s.append(el("p","mid","Scores start again when you change the game.")); });
@@ -408,12 +416,13 @@ $("endBtn").onclick = endSheet;
 /* [back] is the setup sheet it was opened from, before there is a table. */
 function houseRules(game, back, bots) {
   const g = GAMES[game], r = S ? {...S.rules} : {timer:20, level:1, ...g.standard, ...store.json("rules." + game)};
-  const save = () => { store.set("rules." + game, JSON.stringify(r)); if (S) send({t:"rules", ...r}); };
+  Report.screen("house_rules");
+  const save = key => { Report.event("change_rule", {game, rule: key, value: +r[key]}); store.set("rules." + game, JSON.stringify(r)); if (S) send({t:"rules", ...r}); };
   sheet("info", s => {
     s.append(el("h2","","House rules"));
     const choice = (title, key, list) => { const w = el("div","opt"); w.append(el("b","",title)); const seg = el("div","seg");
-      const draw = () => { seg.textContent = ""; for (const [v,t] of list) { const b = btn("", t, () => { r[key] = v; draw(); save(); }); b.setAttribute("aria-pressed", r[key] === v); seg.append(b); } }; draw(); w.append(seg); s.append(w); };
-    for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(); }));
+      const draw = () => { seg.textContent = ""; for (const [v,t] of list) { const b = btn("", t, () => { r[key] = v; draw(); save(key); }); b.setAttribute("aria-pressed", r[key] === v); seg.append(b); } }; draw(); w.append(seg); s.append(w); };
+    for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(o.key); }));
     else choice(o.title, o.key, o.list);
     if (!g.luck) s.append(hintsToggle());
     if (!back || bots) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
@@ -424,7 +433,7 @@ function houseRules(game, back, bots) {
 
 /* ---- sheets ---- */
 let modalKind = "";
-function closeModal(kind) { if (kind && kind !== modalKind) return; if (modalKind === "find" && window.App) App.stopFind(); $("modal").textContent = ""; modalKind = ""; }
+function closeModal(kind) { if (kind && kind !== modalKind) return; if (modalKind) Report.closed(); if (modalKind === "find" && window.App) App.stopFind(); $("modal").textContent = ""; modalKind = ""; }
 function sheet(kind, fill, lock) {
   closeModal(); modalKind = kind;
   const v = el("div","veil"), s = el("div","sheet"); s.setAttribute("role","dialog"); fill(s); v.append(s);
@@ -433,20 +442,22 @@ function sheet(kind, fill, lock) {
 }
 function dismiss() { closeModal(); if (S && S.phase === "over") results(); else if (S && S.game === "cards" && S.phase === "playing" && $("hand").classList.contains("shut")) handOver(); }
 function how(game) {
+  Report.screen("how_to_play"); Report.event("read_rules", {game});
   sheet("info", s => { s.append(el("h2","",`How to play ${GAMES[game].name}`)); const u = el("ul"); for (const t of GAMES[game].how) u.append(el("li","",t)); s.append(u, btn("big","Got it", dismiss)); });
 }
 $("menuBtn").onclick = menu;
 function menu() {
+  Report.screen("menu");
   sheet("menu", s => {
     s.append(el("h2","","Menu"), btn("soft","How to play", () => how(S.game)));
-    if (!S.solo) s.append(btn("soft","Invite friends", () => sheet("info", x => { x.append(el("h2","","Invite friends")); const i = el("div","invite"); inviteBox(i); x.append(i, el("p","mid","Anyone who joins now plays from the next round."), btn("big","Done", dismiss)); })));
+    if (!S.solo) s.append(btn("soft","Invite friends", () => sheet("info", x => { Report.screen("invite"); x.append(el("h2","","Invite friends")); const i = el("div","invite"); inviteBox(i); x.append(i, el("p","mid","Anyone who joins now plays from the next round."), btn("big","Done", dismiss)); })));
     s.append(btn("soft","Settings", settings));
     if (S.host && !S.local) for (const p of S.players) if (!p.bot && !p.host) s.append(btn("soft",`Let a bot play for ${p.name}`, () => { closeModal(); send({t:"remove", id:p.id}); }));
     s.append(btn("big","Back to the game", dismiss));
   });
 }
 function results() {
-  const g = GAMES[S.game];
+  const g = GAMES[S.game]; Report.screen("results");
   sheet("over", s => {
     s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : !S.winner ? "It's a draw!" : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
     for (const p of S.players.slice().sort((a,b) => g.rank(b) - g.rank(a))) {
@@ -454,14 +465,14 @@ function results() {
       const n = el("div","name", who(p.id)); g.leftover(p, n);
       const t = el("div","pts", p.score); t.append(el("small","", w && S.gained > 1 ? `+${S.gained} this round` : g.unit(p))); r.append(n,t); s.append(r);
     }
-    if (g.proof) s.append(btn("link", g.proof.button, () => sheet("info", x => { x.append(el("h2","",g.proof.button)); g.proof.fill(x); x.append(btn("big","Done", dismiss)); })));
+    if (g.proof) s.append(btn("link", g.proof.button, () => sheet("info", x => { Report.screen("dice_rolls"); x.append(el("h2","",g.proof.button)); g.proof.fill(x); x.append(btn("big","Done", dismiss)); })));
     if (S.host) { s.append(btn("big", S.champ ? "New match" : "Play again", () => send({t:"start"}))); s.append(S.solo ? btn("soft","Back to the home screen", () => send({t:"close"})) : btn("soft","Change game or rules", () => send({t:"lobby"})), ...(S.solo ? [] : [btn("link","Close the table", endSheet)])); }
     else s.append(el("p","mid",`Waiting for ${hostName()} to start the next round`), btn("link","Leave the table", endSheet));
   }, true);
 }
 
 /* ---- reactions ---- */
-$("reactBtn").onclick = () => sheet("info", s => { const g = el("div","reacts"); REACT.forEach((r,i) => g.append(btn("", r, () => { closeModal(); send({t:"react", e:i}); if (S.phase === "over") results(); }))); s.append(g); });
+$("reactBtn").onclick = () => sheet("info", s => { const g = el("div","reacts"); REACT.forEach((r,i) => g.append(btn("", r, () => { closeModal(); Report.event("send_reaction", {reaction: i + 1}); send({t:"react", e:i}); if (S.phase === "over") results(); }))); s.append(g); });
 function floatReaction(m) {
   if (!S || $("game").hidden) return;
   const at = GAMES[S.game].spot(m.id), e = el("div","pop"); e.append(el("span","",REACT[m.e]), el("small","",who(m.id)));

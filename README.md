@@ -31,7 +31,7 @@ The game ends when the host closes the table. A player who loses connection keep
 | `core/.../Games.kt` | Connects each game to the table. |
 | `core/.../Room.kt` | The table: seats, scores, timers, and what each player may see. Knows nothing about any one game. |
 | `core/.../GameServer.kt` | Ktor server: the page, the QR code and the live connection (WebSocket). |
-| `core/src/main/resources/web/` | The screens. `app.js` is shared, `report.js` passes errors and play counts to the app, `cards.js` and `ludo.js` draw their games, and `boards.js` holds what `snakes.js`, `dots.js` and `four.js` share. |
+| `core/src/main/resources/web/` | The screens. `app.js` is shared, `report.js` passes errors and app use to the app, `cards.js` and `ludo.js` draw their games, and `boards.js` holds what `snakes.js`, `dots.js` and `four.js` share. |
 | `app/` | Android app: a WebView, finding tables nearby, and a service that keeps the table open. |
 
 The host's phone deals, rolls and checks every move, so a browser never receives another player's hand during a round. Rolls and shuffles use Java's `SecureRandom`, the same for people and bots. After Ludo or Snakes and Ladders, **Dice rolls** on the results screen shows how often each player rolled each number.
@@ -55,6 +55,6 @@ Needs JDK 17+ and the Android SDK (platform 36).
 
 To sign with your own key, create `signing.properties` (git-ignored) with `storeFile`, `password` and `alias`, or pass its path with `-PsigningFile=`. Otherwise the debug key is used.
 
-Crash reports and play counts use Firebase Crashlytics and Google Analytics, and are sent only after the player says yes. To turn them on in your build, put your own Firebase project's `google-services.json` in `app/` (git-ignored). Without it the app never asks and never reports. `Reports.kt` talks to Firebase, and `report.js` tells it about games and page errors.
+Crash reports and app use go to Firebase Crashlytics and Google Analytics, only after the player says yes. To turn them on in your build, put your own Firebase project's `google-services.json` in `app/` (git-ignored). Without it the app never asks and never reports. `Reports.kt` talks to Firebase, and `report.js` tells it about games, screens and page errors.
 
 [Privacy policy](PRIVACY.md). The font is [Baloo 2](https://github.com/EkType/Baloo2), under the SIL Open Font License.

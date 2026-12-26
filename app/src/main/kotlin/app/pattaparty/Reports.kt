@@ -4,13 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
 import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import org.json.JSONObject
 
 /**
- * Crash reports and play counts through Firebase, only after the person says yes.
+ * Crash reports and how the app is used, through Firebase, only after the person says yes.
  * A build without google-services.json has no Firebase, and then every call here does nothing.
  */
 @SuppressLint("StaticFieldLeak") // Firebase keeps only the application context
@@ -49,7 +51,26 @@ object Reports {
             else -> b.putString(key, v.toString())
         }
         analytics?.logEvent(name, b)
+        // What was on screen, and in which game, goes along with a crash.
         crashes?.log("$name $details")
+        when (name) {
+            "screen_view" -> crashes?.setCustomKey("screen", details.optString("screen_name"))
+            "game_start" -> { crashes?.setCustomKey("game", details.optString("game")); crashes?.setCustomKey("way", details.optString("way")) }
+        }
+    }
+
+    /** Groups this player belongs to, such as their favourite game. */
+    fun about(groups: JSONObject) {
+        if (state == "on") for (key in groups.keys()) analytics?.setUserProperty(key, groups.getString(key))
+    }
+
+    private var opened = false
+
+    /** The first home screen is there. Tells how long the app took to open. */
+    fun ready() {
+        if (opened) return
+        opened = true
+        event("app_ready", JSONObject().put("ms", SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()))
     }
 
     /** An error the app survived. Android crashes reach Crashlytics by themselves. */
