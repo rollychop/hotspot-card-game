@@ -30,6 +30,31 @@ class RoomTest {
         scope.cancel()
     }
 
+    @Test fun theHostsNotificationsFollowTheTable() = runBlocking {
+        val scope = CoroutineScope(Job())
+        val seen = mutableListOf<TableNow?>()
+        val room = Room(scope, "secret", { emptyList() }, onNow = { seen += it })
+        val host = room.hello(Conn(), "token-host", "Host", "secret", 0, null)!!
+        room.handle(host, say("t" to "game", "game" to "dots"))
+        room.handle(host, say("t" to "addBot"))
+        assertEquals(TableNow("Dots and Boxes", false, emptyMap(), null, false), seen.last())
+        val guest = room.hello(Conn(), "token-guest", "Guest", null, 1, null)!!
+        assertEquals(mapOf(guest.id to "Guest"), seen.last()!!.guests)
+        val before = seen.size
+        room.handle(host, say("t" to "react", "e" to 1)); room.handle(host, say("t" to "here"))
+        assertEquals(before, seen.size, "nothing new, nothing said")
+        room.handle(host, say("t" to "start"))
+        seen.last()!!.let { assertTrue(it.playing); assertEquals(it.turn == "Host", it.hostsTurn) }
+        room.handle(host, say("t" to "close"))
+        assertNull(seen.last())
+        // Practice is nobody else's business.
+        val again = room.hello(Conn(), "token-host", "Host", "secret", 0, null)!!
+        val open = seen.size
+        room.handle(again, buildJsonObject { put("t", "solo"); putJsonArray("bots") { addJsonObject { put("name", "Asha") } } })
+        assertEquals(listOf<TableNow?>(null), seen.drop(open))
+        scope.cancel()
+    }
+
     @Test fun onlyTheHostTurnsMoveHintsOn() = runBlocking {
         val scope = CoroutineScope(Job())
         val room = Room(scope, "secret", { emptyList() })
