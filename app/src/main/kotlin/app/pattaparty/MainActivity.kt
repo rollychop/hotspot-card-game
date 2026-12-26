@@ -38,10 +38,6 @@ class MainActivity : Activity() {
         Reports.open(this)
         Notices.open(this)
         nearby = Nearby(this)
-        Updates.open(this) { state ->
-            // Only our own page hears about updates.
-            runOnUiThread { if (!isDestroyed && visiting == null) web.evaluateJavascript("window.onUpdate && onUpdate(JSON.parse(${JSONObject.quote(state)}))", null) }
-        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this).apply {
             setBackgroundColor(getColor(R.color.ink))
@@ -54,6 +50,11 @@ class MainActivity : Activity() {
             webViewClient = Pages()
         }
         setContentView(web)
+        // After the page exists, because this can call back at once.
+        Updates.open(this) { state ->
+            // Only our own page hears about updates.
+            runOnUiThread { if (!isDestroyed && visiting == null) web.evaluateJavascript("window.onUpdate && onUpdate(JSON.parse(${JSONObject.quote(state)}))", null) }
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             web.setOnApplyWindowInsetsListener { v, insets ->
