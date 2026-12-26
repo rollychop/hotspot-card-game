@@ -83,6 +83,18 @@ class LudoTest {
         for (counts in all) { val even = counts.sum() / 6.0; assertTrue(counts.sumOf { (it - even) * (it - even) / even } < 60, counts.toList().toString()) }
     }
 
+    @Test fun sharpBotsBeatNormalOnes() {
+        for (goal in listOf(1, 2, 4)) {
+            val wins = (0 until 2000).count { n ->
+                val g = Ludo(listOf("p1", "p2"), Random(n), n / 2, goal)
+                val sharp = "p${1 + n % 2}"
+                while (g.winner == null) { val p = g.current; if (g.choosing) g.move(p, LudoBot.choose(g, p, if (p == sharp) 2 else 1)) else g.roll(p) }
+                g.winner == sharp
+            }
+            assertTrue(wins > 1040, "goal $goal: $wins of 2000")
+        }
+    }
+
     @Test fun movesOutOfTurnAreRefused() {
         val g = game()
         assertNotNull(g.roll("p2")); assertNotNull(g.move("p1", 0))

@@ -33,29 +33,65 @@ function setHints(on) { store.set("hints", on ? "1" : "0"); if (S) { S.hints = o
 /* ---- connection ---- */
 let ws, S = null, lastSeen = 0, stopped = true, retry = 0, sayName = "";
 let opening = null; // the host picked {game, solo} and is waiting for a seat
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-const hello = claim => send({t:"hello", token, name:sayName, face:me.face, host:secret, ...(typeof claim === "boolean" ? {claim} : {})});
+let due = 0; // runs out when the table doesn't answer
+const isOpen = () => !!ws && ws.readyState === 1;
+/* The table answers everything a person does, so silence means the connection is dead, even if the browser hasn't noticed. */
+const expect = ms => { if (!due) due = setTimeout(() => { due = 0; if (!stopped) drop(); }, ms); };
+const answered = () => { clearTimeout(due); due = 0; };
+const QUIET = ["ping","hello","react","away","here"];
+function send(o) {
+  if (isOpen()) { ws.send(JSON.stringify(o)); if (S && !QUIET.includes(o.t)) expect(3000); }
+  else if (S && !QUIET.includes(o.t)) { refuseTap("Reconnecting, try again in a moment"); if (S.phase === "playing") GAMES[S.game].refuse(); }
+}
+const hello = claim => { send({t:"hello", token, name:sayName, face:me.face, host:secret, ...(typeof claim === "boolean" ? {claim} : {})}); if (document.hidden) send({t:"away"}); };
 function connect() {
-  stopped = false; clearTimeout(retry);
+  stopped = false; clearTimeout(retry); answered();
   const w = ws = new WebSocket(`ws://${location.host}/ws`);
   lastSeen = Date.now();
   w.onopen = () => hello();
-  w.onmessage = m => { if (w !== ws) return; lastSeen = Date.now(); $("net").hidden = true; receive(JSON.parse(m.data)); };
-  w.onclose = () => { if (w !== ws || stopped) return; if (S) $("net").hidden = false; retry = setTimeout(connect, 1000); };
+  w.onmessage = m => { if (w !== ws) return; lastSeen = Date.now(); answered(); offline(false); receive(JSON.parse(m.data)); };
+  w.onclose = () => { if (w !== ws || stopped) return; offline(true); retry = setTimeout(connect, 1000); };
 }
-function drop() { const w = ws; ws = null; try { w && w.close(); } catch {} if (S) $("net").hidden = false; connect(); }
-setInterval(() => { if (stopped) return; if (Date.now() - lastSeen > 11000) drop(); else send({t:"ping"}); }, 4000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !stopped && (!ws || ws.readyState > 1 || Date.now() - lastSeen > 9000)) drop(); });
+function drop() { const w = ws; ws = null; try { w && w.close(); } catch {} offline(true); connect(); }
+/* Says what to do when it takes long. A quick reconnect shows nothing. */
+let lostAt = 0;
+function offline(is) { if (!is) { lostAt = 0; $("net").hidden = true; } else if (!lostAt) { lostAt = Date.now(); setTimeout(netText, 700); } }
+function netText() {
+  const n = $("net"), s = (Date.now() - lostAt) / 1000; if (!lostAt || !S || stopped) { n.hidden = true; return; }
+  if (s < .6) return;
+  const h = hostName(), t = secret || s < 10 ? "Reconnecting…" : s < 40 ? `Can't reach ${h}'s phone. Check that your Wi-Fi is still on the same hotspot.` : `Still can't reach ${h}'s phone. Ask ${h} to open Menu, Invite friends, and scan the code again.`;
+  if (n.textContent !== t) n.textContent = t; n.hidden = false;
+}
+setInterval(() => {
+  if (stopped) return; netText();
+  // A page in the background runs its timers late, so its clock proves nothing.
+  if (!document.hidden && Date.now() - lastSeen > (ws && ws.readyState === 0 ? 5000 : 11000)) drop(); else send({t:"ping"});
+}, 4000);
+/* Phones cut connections silently while locked, so ask for a sign of life the moment somebody looks again. */
+function wake() {
+  if (stopped || document.hidden) return;
+  if (!isOpen() || Date.now() - lastSeen > 9000) return drop();
+  send({t:"here"}); send({t:"ping"}); expect(1500);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) send({t:"away"}); else wake(); });
+addEventListener("pagehide", () => send({t:"away", why:"closed"}));
+addEventListener("pageshow", e => { if (e.persisted) wake(); });
+addEventListener("online", wake);
 
 function show(id) { for (const s of ["home","join","lobby","game","end"]) $(s).hidden = s !== id; }
 function finish(title, text, button) {
-  stopped = true; S = null; closeModal(); $("net").hidden = true;
+  stopped = true; S = null; closeModal(); offline(false); answered(); stayAwake();
   $("endh").textContent = title; $("endp").textContent = text; $("endb").textContent = button; $("endhome").hidden = !inApp; show("end");
 }
 $("endb").onclick = () => { sayName = me.name; connect(); };
+/* Waiting for a friend to open a table: walk in as soon as it is there. */
+let waiting = false;
+setInterval(() => { if (waiting && stopped && !document.hidden) { sayName = me.name; connect(); } }, 4000);
 $("endhome").onclick = goHome;
 
 function receive(m) {
+  if (m.t === "note") return toast(m.text);
+  if (m.t !== "pong") waiting = m.t === "noTable";
   if (m.t === "state") return update(m);
   if (m.t === "react") return floatReaction(m);
   if (m.t === "toast") { refuseTap(m.text); if (S && S.phase === "playing") GAMES[S.game].refuse(); return; }
@@ -69,7 +105,7 @@ function receive(m) {
   if (m.t === "yours") return sheet("yours", s => s.append(el("h2","",`Are you ${m.name}?`), el("p","mid",`${m.name} was playing here and dropped off.`),
     btn("big","Yes, take my seat back", () => { closeModal(); hello(true); }), btn("soft","No, I'm new here", () => { closeModal(); hello(false); })), true);
   if (m.t === "home") { S = null; closeModal(); return showHome(); }
-  if (m.t === "noTable") return finish("No table here yet", "Ask your friend to open a table, then try again.", "Try again");
+  if (m.t === "noTable") return finish("No table here yet", "Ask your friend to open one. You join by yourself as soon as it opens.", "Try again");
   if (m.t === "closed") return finish("The table is closed", "The host ended the game.", "Try again");
   if (m.t === "full") return finish("The table is full", "Every seat is taken. Ask the host to free one.", "Try again");
   if (m.t === "replaced") return finish("Playing somewhere else", "This seat is open in another tab.", "Play here instead");
@@ -221,7 +257,7 @@ const who = id => isYou(id) ? "You" : P(id).name;
 const myTurn = () => S.phase === "playing" && S.turn === S.you;
 let turnKey = "";
 function update(m) {
-  const old = S; S = m;
+  const old = S; S = m; stayAwake();
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
     send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
@@ -232,6 +268,7 @@ function update(m) {
   hideLobbyUntil = 0;
   const g = GAMES[m.game], fresh = !old || old.round !== m.round || old.game !== m.game || old.phase === "lobby";
   if (fresh) closeModal("over");
+  if (fresh && old && m.phase === "playing") shout(isYou(m.turn) ? "You go first" : `${P(m.turn).name} goes first`);
   show("game"); for (const id in GAMES) $(id).hidden = id !== m.game;
   $("rnd").textContent = m.local ? "Pass and play" : m.solo ? "Practice" : m.rules.target ? `Round ${m.round}, first to ${m.rules.target}` : `Round ${m.round}`;
   clock(m);
@@ -275,6 +312,7 @@ function inviteBox(box) {
 }
 // Any tap brings back a player the table marked as away.
 document.addEventListener("pointerdown", () => { if (S && !stopped && !P(S.you).on) send({t:"here"}); });
+const awayText = p => ({hidden:"Stepped away", closed:"Left the page", lost:"No connection"})[p.why] || "Away";
 const avatar = p => el("div", "av" + (p.on ? "" : " off"), FACE[p.face] || FACE[0]);
 let inviteKey = "";
 const LEVEL = {0:"easy", 1:"normal", 2:"sharp"};
@@ -293,7 +331,7 @@ function renderLobby() {
   for (const p of S.players) {
     const mine = p.id === S.you, s = el(mine ? "button" : "div","seat"); if (mine) { s.onclick = editMe; s.setAttribute("aria-label","Change your name and face"); }
     s.append(avatar(p), el("div","name", mine ? "You" : p.name));
-    s.append(el("small","", !p.on ? "Away" : p.bot ? "Bot" : p.score ? p.score + (p.score === 1 ? " point" : " points") : p.host ? "Host" : "Ready"));
+    s.append(el("small","", !p.on ? awayText(p) : p.bot ? "Bot" : p.score ? p.score + (p.score === 1 ? " point" : " points") : p.host ? "Host" : "Ready"));
     if (S.host && !p.host) { const x = btn("x","✕", () => send({t:"remove",id:p.id})); x.setAttribute("aria-label","Remove " + p.name); s.append(x); }
     box.append(s);
   }

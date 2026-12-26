@@ -38,6 +38,9 @@ class Player(val id: String, token: String, var name: String, val host: Boolean,
     var missed = 0
     val connected get() = bot || local || conn != null
     val here get() = bot || local || (conn != null && missed < 2)
+    /** Why this person isn't looking at the table: "hidden" (locked phone or another app), "closed" (left the page), "lost" (no connection) or empty. */
+    var why = ""
+    val on get() = here && (bot || local || why.isEmpty())
 }
 
 /** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
@@ -57,6 +60,8 @@ class Room(
     private val rules = GameKind.entries.associateWith { it.tidy(EMPTY) }.toMutableMap()
     private var match: Match? = null
     private var roundNumber = 0
+    /** Drawn at random for the first round. After that everyone gets a turn to go first. */
+    private var opener = 0
     private var gained = 0
     private var champion: String? = null
     /** Practice against bots: nobody can join and the table isn't announced. */
@@ -102,7 +107,7 @@ class Room(
             val clean = tidy(name)
             if (clean.isEmpty()) { conn.send(msg("needName")); return null }
             // A phone whose browser lost its seat, for example after the hotspot restarted with a new address.
-            val away = players.find { !it.pureBot && !it.host && it.conn == null && it.name.equals(clean, true) }
+            val away = players.find { !it.pureBot && !it.host && (it.conn == null || it.why.isNotEmpty()) && it.name.equals(clean, true) }
             if (away != null && claim == null) { conn.send(msg("yours") { put("name", away.name) }); return null }
             if (claim == true) p = away?.retake(token)
         }
@@ -117,7 +122,7 @@ class Room(
         seat.conn?.takeIf { it !== conn }?.let { it.send(msg("replaced")); it.out.close() }
         seat.conn = conn
         seat.bot = false
-        seat.missed = 0
+        back(seat)
         broadcast(emptyList())
         seat
     }
@@ -125,12 +130,26 @@ class Room(
     suspend fun gone(p: Player, conn: Conn) = lock.withLock {
         if (p.conn !== conn) return@withLock
         p.conn = null
+        if (p.why.isEmpty()) p.why = "lost"
         broadcast(emptyList())
+    }
+
+    /** Somebody is looking at the table again. */
+    private fun back(p: Player) {
+        if (p.why.isNotEmpty() && p.missed > 0) p.conn?.send(msg("note") { put("text", "Welcome back. Your turns were played for you.") })
+        p.why = ""
+        p.missed = 0
     }
 
     suspend fun handle(p: Player, m: JsonObject) = lock.withLock {
         if (p !in players) return@withLock
-        p.missed = 0
+        if (m.str("t") == "away") {
+            // Browsers report a closing page as closed first and hidden right after.
+            if (p.why != "closed") p.why = if (m.str("why") == "closed") "closed" else "hidden"
+            broadcast(emptyList())
+            return@withLock
+        }
+        back(p)
         val playing = match?.let { it.winner == null } ?: false
         var error: String? = null
         when (m.str("t")) {
@@ -197,9 +216,9 @@ class Room(
         // With more people than places, whoever has waited longest plays, and people go before bots.
         val picked = players.sortedWith(compareBy({ it.bot }, { it.played })).take(kind.max)
         val order = players.filter { it in picked }
-        roundNumber++
+        if (roundNumber++ == 0) opener = rng.nextInt(order.size)
         for (p in order) { p.played = roundNumber; p.missed = 0 }
-        match = kind.start(order.map { it.id }, rng, roundNumber - 1, rules.getValue(kind))
+        match = kind.start(order.map { it.id }, rng, opener + roundNumber - 1, rules.getValue(kind))
         return null
     }
 
@@ -237,6 +256,9 @@ class Room(
         }
         return start()
     }
+
+    /** The app is closing: tell everyone, so nobody keeps looking for the table. */
+    suspend fun shut() = lock.withLock { close() }
 
     /** The host goes back to the home screen: everybody leaves and the table starts fresh. */
     private fun close() {
@@ -286,15 +308,22 @@ class Room(
         val m = match
         val p = m?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
         val limit = if (local) 0 else rules.getValue(kind).int("timer") ?: 0
-        val key = if (p == null || (!p.bot && p.connected && limit == 0)) "" else "$roundNumber/${m.actions}/${p.id}/${p.bot}/${p.connected}/${p.here}"
+        val key = when {
+            p == null -> ""
+            p.bot -> "bot"
+            // Playing alone, the game simply waits for you.
+            solo && p.why.isNotEmpty() -> ""
+            limit == 0 && p.connected -> if (p.local) "" else p.why
+            else -> "${p.connected}/${p.here}"
+        }.let { if (it.isEmpty()) "" else "$roundNumber/${m!!.actions}/${p!!.id}/$it" }
         if (key == autoKey) return
         autoKey = key
         autoJob?.cancel()
         deadline = 0
         if (key.isEmpty()) return
-        val late = !p!!.bot && p.connected
+        val late = !p!!.bot && p.connected && limit > 0
         if (late && p.here) deadline = System.currentTimeMillis() + limit * 1000L
-        val pause = if (p.missed >= 2) AWAY_TURN else if (late) limit * 1000L + 500 else if (!p.bot) awayDelay else m!!.botPause().random()
+        val pause = if (p.missed >= 2) AWAY_TURN else if (late) limit * 1000L + 500 else if (!p.bot) (if (p.connected) awayDelay * 2 else awayDelay) else m!!.botPause().random()
         autoJob = scope.launch {
             delay(pause)
             lock.withLock {
@@ -321,7 +350,7 @@ class Room(
         putJsonArray("players") {
             for (p in players) addJsonObject {
                 put("id", p.id); put("name", p.name); put("bot", p.bot); put("host", p.host); put("face", p.face)
-                put("on", p.here); put("score", p.score); put("wins", p.wins)
+                put("on", p.on); if (!p.on) put("why", p.why); put("score", p.score); put("wins", p.wins)
                 put("in", m != null && p.id in m.players)
                 m?.seat(this, p.id)
             }

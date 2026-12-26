@@ -145,7 +145,8 @@ input::placeholder{color:var(--dim)}
 .rolls td:last-child,.rolls th:last-child{font-weight:800;padding-right:10px}
 .mini{display:flex;font-size:4.6px;margin-top:2px}.mini .card{margin-right:-1.6em}
 #toast{position:fixed;left:50%;bottom:calc(220px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--cream);color:var(--ink);border-radius:14px;padding:9px 16px 6px;z-index:50;width:max-content;max-width:88vw;text-align:center;font-weight:700;pointer-events:none;box-shadow:0 6px 24px #0008}
-#net{position:fixed;inset:0 0 auto;background:var(--Y);color:#3a2600;text-align:center;padding:calc(6px + env(safe-area-inset-top)) 10px 3px;z-index:60;font-weight:700}
+/* Below the top bar, so Leave and the menu stay in reach. */
+#net{position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:min(92vw,420px);background:var(--Y);color:#3a2600;text-align:center;padding:9px 16px 6px;border-radius:14px;z-index:60;font-weight:700;line-height:1.25;pointer-events:none;box-shadow:0 6px 24px #0008}
 #shout{position:fixed;left:0;right:0;top:40%;text-align:center;z-index:25;pointer-events:none;font-weight:800;font-size:min(15vw,72px);line-height:1;text-shadow:0 4px 0 var(--ink),0 0 26px var(--ink)}
 .msg{align-items:center;justify-content:center;text-align:center;gap:18px;padding:30px}
 
