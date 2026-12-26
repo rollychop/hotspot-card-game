@@ -17,7 +17,7 @@ Patta Party is a set of games for people in the same room. This policy covers th
 
 - **Network and Wi-Fi:** to host a table, find tables nearby and join them.
 - **Foreground service and wake lock:** to keep a table open while friends are playing, even if the host's screen turns off.
-- **Vibration:** to tell you when it's your turn.
+- **Vibration:** so you feel your taps, rolls and turns. You can switch it off in Settings.
 
 ## Deleting your data
 

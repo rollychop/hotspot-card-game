@@ -15,6 +15,8 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
         // Shorter games start with one token already out.
         IntArray(4) { t -> if (goal < 4 && t == 0) 0 else -1 }
     }
+    /** How often each player has rolled each number, from 1 at index 0 to 6 at index 5. */
+    val rolls: Map<String, IntArray> = players.associateWith { IntArray(6) }
     private var turnIndex = first % players.size
     var die = 0; private set
     /** The current player has rolled and must choose a token. */
@@ -42,6 +44,7 @@ class Ludo(val players: List<String>, private val rng: Random, first: Int = 0, v
         if (choosing) return "Pick a token to move"
         actions++
         die = value
+        rolls.getValue(player)[value - 1]++
         sixes = if (die == 6) sixes + 1 else 0
         events += Event("roll", player, die)
         if (sixes == 3) {
@@ -125,6 +128,7 @@ object LudoBot {
     fun choose(game: Ludo, player: String, level: Int = 1): Int {
         val options = game.moves(player)
         if (level == 0) return options.random()
+        if (level == 2) return options.maxBy { worth(game, player, it) }
         val mine = game.places.getValue(player)
         return options.maxByOrNull { t ->
             val from = mine[t]
@@ -135,18 +139,52 @@ object LudoBot {
             if (to == Ludo.HOME) value += 80
             if (from < 0) value += 60
             if (to > 50 && from <= 50) value += 50
-            if (level == 2) value += danger(game, player, from) - danger(game, player, to)
             value
         }!!
     }
 
-    /** How much we'd lose at [place], weighed by how many rivals are within one roll behind it. */
-    private fun danger(game: Ludo, player: String, place: Int): Int {
-        val at = game.square(player, place) ?: return 0
-        if (at % 13 in Ludo.SAFE) return 0
-        val near = game.players.filter { it != player }.sumOf { p ->
-            game.places.getValue(p).count { x -> game.square(p, x)?.let { (at - it).mod(52) in 1..6 && x + (at - it).mod(52) <= 50 } ?: false }
+    /** What a sharp bot cares about, in steps along the board. Found by playing thousands of games against normal bots, for each length of game. */
+    private class Taste(val danger: Double, val rivals: Double, val again: Double, val chase: Double, val yard: Double, val lane: Double, val spare: Double, val leader: Double, val hit: Double)
+    private val tastes = mapOf(
+        1 to Taste(danger = .09, rivals = .59, again = 2.97, chase = .36, yard = 3.37, lane = 6.01, spare = .36, leader = .97, hit = 7.5),
+        2 to Taste(danger = .22, rivals = .53, again = 9.54, chase = .23, yard = 19.88, lane = 20.91, spare = .33, leader = 1.0, hit = 18.56),
+        4 to Taste(danger = .69, rivals = .55, again = 4.56, chase = .33, yard = 33.69, lane = 2.01, spare = .37, leader = .12, hit = 34.17),
+    )
+
+    /** How good the board is for [player] after moving [token]. */
+    private fun worth(game: Ludo, player: String, token: Int): Double {
+        val w = tastes.getValue(game.goal)
+        val to = game.target(game.places.getValue(player)[token])
+        val hits = game.hits(player, to)
+        val after = game.places.mapValues { (p, t) ->
+            IntArray(4) { i -> if (p == player && i == token) to else if (p to i in hits) -1 else t[i] }
         }
-        return near * (20 + place)
+        val rivals = game.players.filter { it != player }
+        var value = race(after.getValue(player), game.goal, w) -
+            w.rivals * rivals.map { race(after.getValue(it), game.goal, w) }.let { r -> r.max() * w.leader + r.average() * (1 - w.leader) }
+        // Another roll is worth about one turn.
+        if (game.die == 6 || hits.isNotEmpty() || to == Ludo.HOME) value += w.again
+        if (hits.isNotEmpty()) value += w.hit
+        for (rival in rivals) value -= w.danger * threat(game, after, player, rival, w) - w.chase * threat(game, after, rival, player, w)
+        return value
+    }
+
+    /** Progress of the tokens that count towards winning; the others matter a little, as spares. */
+    private fun race(places: IntArray, goal: Int, w: Taste): Double =
+        places.sortedDescending().withIndex().sumOf { (i, x) -> (if (i < goal) 1.0 else w.spare) * if (x < 0) -w.yard else if (x > 50) x + w.lane else x.toDouble() }
+
+    /** Steps [player] can expect to lose to [rival]'s next roll. */
+    private fun threat(game: Ludo, places: Map<String, IntArray>, player: String, rival: String, w: Taste): Double {
+        val mine = places.getValue(player)
+        return mine.withIndex().sumOf { (i, x) ->
+            val at = game.square(player, x) ?: return@sumOf 0.0
+            if (at % 13 in Ludo.SAFE) return@sumOf 0.0
+            val chance = places.getValue(rival).sumOf { r ->
+                val gap = game.square(rival, r)?.let { (at - it).mod(52) } ?: 0
+                if (gap == 0 || r + gap > 50) 0.0 else if (gap < 6) 1 / 6.0 else if (gap == 6) 1 / 5.0 else if (gap <= 12) 1 / 36.0 else 0.0
+            }
+            val lost = race(mine, game.goal, w) - race(IntArray(4) { if (it == i) -1 else mine[it] }, game.goal, w)
+            minOf(chance, 1.0) * lost
+        }
     }
 }

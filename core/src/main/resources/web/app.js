@@ -26,35 +26,75 @@ if (!token) { token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b
 const me = { name: hash.get("name") || store.get("name") || "", face: +(hash.get("face") || store.get("face") || Math.floor(Math.random() * FACE.length)) };
 const saveMe = () => { store.set("name", me.name); store.set("face", me.face); };
 
+/* Move hints point out the cards and tokens that can be played. Off unless the host turns them on, and then for the whole table. */
+const hintsOn = () => S ? S.hints : store.get("hints") === "1";
+function setHints(on) { store.set("hints", on ? "1" : "0"); if (S) { S.hints = on; send({t:"hints", on}); } }
+
 /* ---- connection ---- */
 let ws, S = null, lastSeen = 0, stopped = true, retry = 0, sayName = "";
 let opening = null; // the host picked {game, solo} and is waiting for a seat
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-const hello = claim => send({t:"hello", token, name:sayName, face:me.face, host:secret, ...(typeof claim === "boolean" ? {claim} : {})});
+let due = 0; // runs out when the table doesn't answer
+const isOpen = () => !!ws && ws.readyState === 1;
+/* The table answers everything a person does, so silence means the connection is dead, even if the browser hasn't noticed. */
+const expect = ms => { if (!due) due = setTimeout(() => { due = 0; if (!stopped) drop(); }, ms); };
+const answered = () => { clearTimeout(due); due = 0; };
+const QUIET = ["ping","hello","react","away","here"];
+function send(o) {
+  if (isOpen()) { ws.send(JSON.stringify(o)); if (S && !QUIET.includes(o.t)) expect(3000); }
+  else if (S && !QUIET.includes(o.t)) { refuseTap("Reconnecting, try again in a moment"); if (S.phase === "playing") GAMES[S.game].refuse(); }
+}
+const hello = claim => { send({t:"hello", token, name:sayName, face:me.face, host:secret, ...(typeof claim === "boolean" ? {claim} : {})}); if (document.hidden) send({t:"away"}); };
 function connect() {
-  stopped = false; clearTimeout(retry);
+  stopped = false; clearTimeout(retry); answered();
   const w = ws = new WebSocket(`ws://${location.host}/ws`);
   lastSeen = Date.now();
   w.onopen = () => hello();
-  w.onmessage = m => { if (w !== ws) return; lastSeen = Date.now(); $("net").hidden = true; receive(JSON.parse(m.data)); };
-  w.onclose = () => { if (w !== ws || stopped) return; if (S) $("net").hidden = false; retry = setTimeout(connect, 1000); };
+  w.onmessage = m => { if (w !== ws) return; lastSeen = Date.now(); answered(); offline(false); receive(JSON.parse(m.data)); };
+  w.onclose = () => { if (w !== ws || stopped) return; offline(true); retry = setTimeout(connect, 1000); };
 }
-function drop() { const w = ws; ws = null; try { w && w.close(); } catch {} if (S) $("net").hidden = false; connect(); }
-setInterval(() => { if (stopped) return; if (Date.now() - lastSeen > 11000) drop(); else send({t:"ping"}); }, 4000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !stopped && (!ws || ws.readyState > 1 || Date.now() - lastSeen > 9000)) drop(); });
+function drop() { const w = ws; ws = null; try { w && w.close(); } catch {} offline(true); connect(); }
+/* Says what to do when it takes long. A quick reconnect shows nothing. */
+let lostAt = 0;
+function offline(is) { if (!is) { lostAt = 0; $("net").hidden = true; } else if (!lostAt) { lostAt = Date.now(); setTimeout(netText, 700); } }
+function netText() {
+  const n = $("net"), s = (Date.now() - lostAt) / 1000; if (!lostAt || !S || stopped) { n.hidden = true; return; }
+  if (s < .6) return;
+  const h = hostName(), t = secret || s < 10 ? "Reconnecting…" : s < 40 ? `Can't reach ${h}'s phone. Check that your Wi-Fi is still on the same hotspot.` : `Still can't reach ${h}'s phone. Ask ${h} to open Menu, Invite friends, and scan the code again.`;
+  if (n.textContent !== t) n.textContent = t; n.hidden = false;
+}
+setInterval(() => {
+  if (stopped) return; netText();
+  // A page in the background runs its timers late, so its clock proves nothing.
+  if (!document.hidden && Date.now() - lastSeen > (ws && ws.readyState === 0 ? 5000 : 11000)) drop(); else send({t:"ping"});
+}, 4000);
+/* Phones cut connections silently while locked, so ask for a sign of life the moment somebody looks again. */
+function wake() {
+  if (stopped || document.hidden) return;
+  if (!isOpen() || Date.now() - lastSeen > 9000) return drop();
+  send({t:"here"}); send({t:"ping"}); expect(1500);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) send({t:"away"}); else wake(); });
+addEventListener("pagehide", () => send({t:"away", why:"closed"}));
+addEventListener("pageshow", e => { if (e.persisted) wake(); });
+addEventListener("online", wake);
 
 function show(id) { for (const s of ["home","join","lobby","game","end"]) $(s).hidden = s !== id; }
 function finish(title, text, button) {
-  stopped = true; S = null; closeModal(); $("net").hidden = true;
+  stopped = true; S = null; closeModal(); offline(false); answered(); stayAwake();
   $("endh").textContent = title; $("endp").textContent = text; $("endb").textContent = button; $("endhome").hidden = !inApp; show("end");
 }
 $("endb").onclick = () => { sayName = me.name; connect(); };
+/* Waiting for a friend to open a table: walk in as soon as it is there. */
+let waiting = false;
+setInterval(() => { if (waiting && stopped && !document.hidden) { sayName = me.name; connect(); } }, 4000);
 $("endhome").onclick = goHome;
 
 function receive(m) {
+  if (m.t === "note") return toast(m.text);
+  if (m.t !== "pong") waiting = m.t === "noTable";
   if (m.t === "state") return update(m);
   if (m.t === "react") return floatReaction(m);
-  if (m.t === "toast") { toast(m.text); if (S && S.phase === "playing") GAMES[S.game].refuse(); return; }
+  if (m.t === "toast") { refuseTap(m.text); if (S && S.phase === "playing") GAMES[S.game].refuse(); return; }
   if (m.t === "needName") {
     S = null;
     if (secret) { if (opening && me.name) { sayName = me.name; hello(); } else showHome(); }
@@ -65,11 +105,11 @@ function receive(m) {
   if (m.t === "yours") return sheet("yours", s => s.append(el("h2","",`Are you ${m.name}?`), el("p","mid",`${m.name} was playing here and dropped off.`),
     btn("big","Yes, take my seat back", () => { closeModal(); hello(true); }), btn("soft","No, I'm new here", () => { closeModal(); hello(false); })), true);
   if (m.t === "home") { S = null; closeModal(); return showHome(); }
-  if (m.t === "noTable") return finish("No table here yet", "Ask your friend to open a table, then try again.", "Try again");
+  if (m.t === "noTable") return finish("No table here yet", "Ask your friend to open one. You join by yourself as soon as it opens.", "Try again");
   if (m.t === "closed") return finish("The table is closed", "The host ended the game.", "Try again");
   if (m.t === "full") return finish("The table is full", "Every seat is taken. Ask the host to free one.", "Try again");
   if (m.t === "replaced") return finish("Playing somewhere else", "This seat is open in another tab.", "Play here instead");
-  if (m.t === "left") return finish("You left the table", "You can come back while the host's game is open.", "Come back");
+  if (m.t === "left") return inApp ? goHome() : finish("You left the table", "You can come back while the host's game is open.", "Come back");
   if (m.t === "removed") return finish("You're off the table", "The host freed your seat.", "Join again");
 }
 
@@ -103,18 +143,31 @@ function showHome() {
     const t = btn("tile " + id, null, () => chooseHow(id)); const r = rec[id];
     const art = el("div","art"); g.art(art); const w = el("div","words"); w.append(el("h2","",g.name), el("p","", r ? `${r.p} played, ${r.w} won` : g.tagline)); t.append(art, w); box.append(t);
   }
-  $("soundBtn").textContent = muted ? "Sound is off" : "Sound is on";
   $("joinBtn").hidden = $("privacyBtn").hidden = !window.App;
 }
-$("soundBtn").onclick = () => { setMuted(!muted); showHome(); };
+$("settingsBtn").onclick = settings;
+/* An on/off switch with a line that explains it. */
+function toggle(title, text, on, set) {
+  const b = btn("toggle", null, () => { on = !on; b.setAttribute("aria-checked", on); set(on); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", on);
+  const w = el("span"); w.append(el("b","",title), el("small","",text)); b.append(w, el("i")); return b;
+}
+const hintsToggle = () => toggle("Move hints", "Point out the moves you can make, for everyone", hintsOn(), setHints);
+function settings() {
+  sheet("info", s => {
+    s.append(el("h2","","Settings"), toggle("Sound", "Dice, cards and turns", !muted, on => setMuted(!on)));
+    if (navigator.vibrate) s.append(toggle("Vibration", "Feel your taps, rolls and turns", !still, on => { setStill(!on); buzz(30); }));
+    if (!S || S.host && !GAMES[S.game].luck) s.append(hintsToggle());
+    s.append(btn("big","Done", dismiss));
+  });
+}
 $("privacyBtn").onclick = () => App.privacy();
+const mode = (icon, title, text, f, cls = "") => { const b = btn("mode " + cls, null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); return b; };
 function chooseHow(game) {
   sheet("info", s => {
-    const mode = (icon, title, text, f) => { const b = btn("mode", null, f); const w = el("span"); w.append(el("b","",title), el("small","",text)); b.innerHTML = svg(icon); b.append(w); s.append(b); };
     s.append(el("h2","",GAMES[game].name));
-    mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {}));
-    mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game));
-    mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots","Just you against three bots", () => openTable(game, {solo:true}));
+    s.append(mode('<path d="M12 5a11 11 0 0 1 8.500 4l-2 1.700a8.400 8.400 0 0 0-13 0L3.500 9A11 11 0 0 1 12 5zm0 5a6 6 0 0 1 4.600 2.200l-2 1.700a3.400 3.400 0 0 0-5.200 0l-2-1.700A6 6 0 0 1 12 10z"/><circle cx="12" cy="17.500" r="2.200"/>',"Play with friends","Each person on their own phone", () => openTable(game, {})));
+    s.append(mode('<rect x="1" y="2" width="11" height="20" rx="2.500"/><path d="M14.500 9.800h3.500V6.200L23.500 12 18 17.800v-3.600h-3.500z"/>',"Pass and play","2 to 4 people on this phone", () => passSetup(game)));
+    s.append(mode('<path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.500 9.500a1.800 1.800 0 1 0 .01 0zm7 0a1.800 1.800 0 1 0 .01 0zM8 15v1.500h8V15zM1.500 10h1.500v5H1.500zm19.500 0h1.500v5H21z"/>',"Practice with bots",`Just you against ${GAMES[game].rivals || "three bots"}`, () => openTable(game, {solo:true})));
     s.append(btn("link","How to play", () => how(game)));
   });
 }
@@ -171,7 +224,7 @@ function toast(t) { const e = $("toast"); e.textContent = t; e.hidden = false; c
 let sayT;
 function say(t) { const e = $("say"); e.textContent = t; e.hidden = false; clearTimeout(sayT); sayT = setTimeout(() => e.hidden = true, 3600); }
 const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
-function shout(t) { const e = el("div", "", t); e.id = "shout"; document.body.append(e);
+function shout(t) { if ($("shout")) $("shout").remove(); const e = el("div", "", t); e.id = "shout"; document.body.append(e);
   e.animate([{transform:"scale(.4) rotate(-6deg)",opacity:0},{transform:"scale(1.08) rotate(-3deg)",opacity:1,offset:.25},{transform:"scale(1) rotate(-3deg)",opacity:1,offset:.75},{transform:"scale(1) rotate(-3deg)",opacity:0}], 1300).onfinish = () => e.remove(); }
 function confetti() {
   if (calm) return;
@@ -186,7 +239,15 @@ function beep(notes, type="triangle", vol=.12) {
   notes.forEach((f,i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i*.09; o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+.16); o.connect(g).connect(ac.destination); o.start(t); o.stop(t+.17); });
 }
-const buzz = p => { if (!muted && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+/* Vibration: a tick for each tap, and a pattern for what happens to you. iPhone browsers have none. */
+let still = store.get("still") === "1";
+function setStill(v) { still = v; store.set("still", v ? "1" : "0"); }
+const buzz = p => { if (!still && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+const TICK = 12;
+document.addEventListener("click", e => { if (e.target.closest("button,[role=button]")) buzz(TICK); }, true);
+/* In pass and play everyone feels the same phone. */
+const feels = id => S.local || id === S.you;
+function refuseTap(t) { toast(t); buzz([25,50,25]); }
 
 /* ---- state ---- */
 const P = id => S.players.find(p => p.id === id) || {name:"Someone", face:0};
@@ -196,10 +257,10 @@ const who = id => isYou(id) ? "You" : P(id).name;
 const myTurn = () => S.phase === "playing" && S.turn === S.you;
 let turnKey = "";
 function update(m) {
-  const old = S; S = m;
+  const old = S; S = m; stayAwake();
   if (opening && m.phase === "lobby") {
     const o = opening; opening = null;
-    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
+    send({t:"game", game:o.game}); send({t:"rules", ...store.json("rules." + o.game)}); send({t:"hints", on:store.get("hints") === "1"}); if (o.solo) send({t:"solo"}); if (o.people) send({t:"local", people:o.people});
     hideLobbyUntil = o.solo || o.people ? Date.now() + 1500 : 0;
   }
   opening = null;
@@ -207,6 +268,7 @@ function update(m) {
   hideLobbyUntil = 0;
   const g = GAMES[m.game], fresh = !old || old.round !== m.round || old.game !== m.game || old.phase === "lobby";
   if (fresh) closeModal("over");
+  if (fresh && old && m.phase === "playing") shout(isYou(m.turn) ? "You go first" : `${P(m.turn).name} goes first`);
   show("game"); for (const id in GAMES) $(id).hidden = id !== m.game;
   $("rnd").textContent = m.local ? "Pass and play" : m.solo ? "Practice" : m.rules.target ? `Round ${m.round}, first to ${m.rules.target}` : `Round ${m.round}`;
   clock(m);
@@ -227,7 +289,7 @@ let hideLobbyUntil = 0;
 function record(m) { const r = store.json("record"), x = r[m.game] || {p:0,w:0}; x.p++; if (m.winner === m.you) x.w++; r[m.game] = x; store.set("record", JSON.stringify(r)); }
 let clockAnim;
 function clock(m) {
-  $("reactBtn").hidden = !!m.local;
+  $("reactBtn").hidden = !!m.local; $("endBtn").textContent = m.host ? "End" : "Leave";
   const c = $("clock"); if (clockAnim) clockAnim.cancel(); c.hidden = m.left == null; if (c.hidden) return;
   const total = m.rules.timer * 1000; clockAnim = c.animate([{transform:`scaleX(${m.left/total})`},{transform:"scaleX(0)"}], {duration:Math.max(1,m.left), fill:"forwards"});
 }
@@ -250,13 +312,15 @@ function inviteBox(box) {
 }
 // Any tap brings back a player the table marked as away.
 document.addEventListener("pointerdown", () => { if (S && !stopped && !P(S.you).on) send({t:"here"}); });
+const awayText = p => ({hidden:"Stepped away", closed:"Left the page", lost:"No connection"})[p.why] || "Away";
 const avatar = p => el("div", "av" + (p.on ? "" : " off"), FACE[p.face] || FACE[0]);
 let inviteKey = "";
 const LEVEL = {0:"easy", 1:"normal", 2:"sharp"};
 function ruleSummary() {
   const g = GAMES[S.game], r = S.rules, on = g.options.map(o => o.on ? r[o.key] && o.short : o.say(r[o.key])).filter(Boolean);
+  if (S.hints && !g.luck) on.push("move hints");
   if (r.timer) on.push(r.timer + " seconds a turn");
-  if (S.players.some(p => p.bot)) on.push(LEVEL[r.level] + " bots");
+  if (!g.luck && S.players.some(p => p.bot)) on.push(LEVEL[r.level] + " bots");
   return on.join(", ");
 }
 function renderLobby() {
@@ -267,7 +331,7 @@ function renderLobby() {
   for (const p of S.players) {
     const mine = p.id === S.you, s = el(mine ? "button" : "div","seat"); if (mine) { s.onclick = editMe; s.setAttribute("aria-label","Change your name and face"); }
     s.append(avatar(p), el("div","name", mine ? "You" : p.name));
-    s.append(el("small","", !p.on ? "Away" : p.bot ? "Bot" : p.score ? p.score + (p.score === 1 ? " point" : " points") : p.host ? "Host" : "Ready"));
+    s.append(el("small","", !p.on ? awayText(p) : p.bot ? "Bot" : p.score ? p.score + (p.score === 1 ? " point" : " points") : p.host ? "Host" : "Ready"));
     if (S.host && !p.host) { const x = btn("x","✕", () => send({t:"remove",id:p.id})); x.setAttribute("aria-label","Remove " + p.name); s.append(x); }
     box.append(s);
   }
@@ -278,8 +342,8 @@ function renderLobby() {
   const f = $("lfoot"), n = S.players.length; f.textContent = "";
   if (S.host) {
     const b = btn("big", n < 2 ? "Waiting for players" : `Start with ${Math.min(n, S.plays)} players`, () => send({t:"start"})); b.disabled = n < 2; f.append(b);
-    const r = el("div","pair"); r.append(btn("link","Change game", changeGame), btn("link","Close the table", closeTable)); f.append(r);
-  } else { f.append(el("p","", `Waiting for ${hostName()} to start`), btn("link","Leave the table", () => send({t:"leave"}))); }
+    const r = el("div","pair"); r.append(btn("link","Change game", changeGame), btn("link","Close the table", endSheet)); f.append(r);
+  } else { f.append(el("p","", `Waiting for ${hostName()} to start`), btn("link","Leave the table", endSheet)); }
 }
 const hostName = () => (S.players.find(p => p.host) || {name:"the host"}).name;
 function setGame(id) { send({t:"game", game:id}); send({t:"rules", ...store.json("rules." + id)}); }
@@ -287,10 +351,30 @@ function changeGame() {
   sheet("info", s => { s.append(el("h2","","Change game")); for (const id in GAMES) s.append(btn(id === S.game ? "big" : "soft", GAMES[id].name, () => { closeModal(); if (id !== S.game) setGame(id); }));
     if (S.players.some(p => p.score)) s.append(el("p","mid","Scores start again when you change the game.")); });
 }
-function closeTable() {
-  if (S.players.filter(p => !p.bot).length < 2) return send({t:"close"});
-  sheet("info", s => s.append(el("h2","","Close the table?"), el("p","mid","The game ends for everyone."), btn("big","Keep the table open", dismiss), btn("soft","Close it", () => { closeModal(); send({t:"close"}); })));
+const icons = {
+  again:'<path d="M12 4a8 8 0 1 1-7.700 5.800l2.900.8A5 5 0 1 0 12 7v3.500L6.500 5.700 12 1z"/>',
+  table:'<path d="M3 5h11v3H3zm15 0h3v3h-3zM3 10.500h3v3H3zm7 0h11v3H10zM3 16h11v3H3zm15 0h3v3h-3z"/>',
+  stop:'<path d="M3 3h10v3H6v12h7v3H3zm12.500 3.500L21.500 12l-6 5.500V14H9v-4h6.500z"/>'};
+/* One place to stop, for every game and way to play: the End button and the phone's back button all lead here. */
+function endSheet() {
+  const lobby = S.phase === "lobby", over = S.phase === "over", others = S.players.filter(p => !p.bot).length > 1;
+  if (lobby && S.host && !others) return send({t:"close"});
+  const pick = o => () => { closeModal(); send(o); };
+  sheet("end", s => {
+    s.append(el("h2","", !S.host ? "Leave the table?" : lobby ? "Close the table?" : over ? "Finished playing?" : "End this game?"));
+    if (!S.host) {
+      s.append(el("p","mid", lobby || over ? "You can come back while the table is open." : "A bot plays your turns. You can come back while the table is open."),
+        btn("big", lobby || over ? "Stay" : "Keep playing", dismiss), mode(icons.stop, "Leave the table", "The others carry on", leaveTable, "stop"));
+      return;
+    }
+    s.append(btn("big", lobby ? "Keep it open" : over ? "Back to the results" : "Keep playing", dismiss));
+    if (!lobby && !over) s.append(mode(icons.again, "Start over", "Same players, new game", pick({t:"start", stop:true})));
+    if (!lobby && !S.solo) s.append(mode(icons.table, "Back to the table", "Change the game, rules or players", pick({t:"lobby", stop:true})));
+    s.append(mode(icons.stop, S.solo ? "End and go home" : "Close the table", S.solo ? (over ? "Pick another game" : "This game won't be saved") : "The game ends for everyone", pick({t:"close"}), "stop"));
+  });
 }
+function leaveTable() { closeModal(); if (inApp && (!ws || ws.readyState !== 1)) goHome(); else send({t:"leave"}); }
+$("endBtn").onclick = endSheet;
 /* Works in the lobby, and before a game from the saved choices. `back` is where Done leads. */
 function houseRules(game, back) {
   const g = GAMES[game], r = S ? {...S.rules} : {...g.standard, ...store.json("rules." + game)};
@@ -299,12 +383,11 @@ function houseRules(game, back) {
     s.append(el("h2","","House rules"));
     const choice = (title, key, list) => { const w = el("div","opt"); w.append(el("b","",title)); const seg = el("div","seg");
       const draw = () => { seg.textContent = ""; for (const [v,t] of list) { const b = btn("", t, () => { r[key] = v; draw(); save(); }); b.setAttribute("aria-pressed", r[key] === v); seg.append(b); } }; draw(); w.append(seg); s.append(w); };
-    for (const o of g.options) if (o.on) {
-      const b = btn("toggle", null, () => { r[o.key] = !r[o.key]; b.setAttribute("aria-checked", r[o.key]); save(); }); b.setAttribute("role","switch"); b.setAttribute("aria-checked", !!r[o.key]);
-      const w = el("span"); w.append(el("b","",o.title), el("small","",o.on)); b.append(w, el("i")); s.append(b);
-    } else choice(o.title, o.key, o.list);
+    for (const o of g.options) if (o.on) s.append(toggle(o.title, o.on, !!r[o.key], on => { r[o.key] = on; save(); }));
+    else choice(o.title, o.key, o.list);
+    if (!g.luck) s.append(hintsToggle());
     if (!back) choice("Time for each turn","timer",[[0,"No limit"],[20,"20 sec"],[40,"40 sec"]]);
-    if (!back) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
+    if (!back && !g.luck) choice("Bots","level",[[0,"Easy"],[1,"Normal"],[2,"Sharp"]]);
     s.append(btn("big","Done", () => back ? back() : closeModal()));
   });
 }
@@ -327,23 +410,23 @@ function menu() {
   sheet("menu", s => {
     s.append(el("h2","","Menu"), btn("soft","How to play", () => how(S.game)));
     if (!S.solo) s.append(btn("soft","Invite friends", () => sheet("info", x => { x.append(el("h2","","Invite friends")); const i = el("div","invite"); inviteBox(i); x.append(i, el("p","mid","Anyone who joins now plays from the next round."), btn("big","Done", dismiss)); })));
-    s.append(btn("soft", muted ? "Turn sound on" : "Turn sound off", () => { setMuted(!muted); menu(); }));
+    s.append(btn("soft","Settings", settings));
     if (S.host && !S.local) for (const p of S.players) if (!p.bot && !p.host) s.append(btn("soft",`Let a bot play for ${p.name}`, () => { closeModal(); send({t:"remove", id:p.id}); }));
-    s.append(S.host ? btn("soft", S.solo ? "End the game" : "Close the table", S.solo ? () => send({t:"close"}) : closeTable) : btn("soft","Leave the table", () => { closeModal(); send({t:"leave"}); }));
     s.append(btn("big","Back to the game", dismiss));
   });
 }
 function results() {
   const g = GAMES[S.game];
   sheet("over", s => {
-    s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
+    s.append(el("h2","", S.champ ? `${who(S.champ)} ${isYou(S.champ) ? "win" : "wins"} the match!` : !S.winner ? "It's a draw!" : `${who(S.winner)} ${isYou(S.winner) ? "win" : "wins"}!`));
     for (const p of S.players.slice().sort((a,b) => g.rank(b) - g.rank(a))) {
       const w = p.id === S.winner, r = el("div","row" + (w ? " win" : "")); r.append(avatar(p));
       const n = el("div","name", who(p.id)); g.leftover(p, n);
       const t = el("div","pts", p.score); t.append(el("small","", w && S.gained > 1 ? `+${S.gained} this round` : g.unit(p))); r.append(n,t); s.append(r);
     }
-    if (S.host) { s.append(btn("big", S.champ ? "New match" : "Play again", () => send({t:"start"}))); s.append(S.solo ? btn("soft","Back to the home screen", () => send({t:"close"})) : btn("soft","Change game or rules", () => send({t:"lobby"})), ...(S.solo ? [] : [btn("link","Close the table", closeTable)])); }
-    else s.append(el("p","mid",`Waiting for ${hostName()} to start the next round`), btn("link","Leave the table", () => { closeModal(); send({t:"leave"}); }));
+    if (g.proof) s.append(btn("link", g.proof.button, () => sheet("info", x => { x.append(el("h2","",g.proof.button)); g.proof.fill(x); x.append(btn("big","Done", dismiss)); })));
+    if (S.host) { s.append(btn("big", S.champ ? "New match" : "Play again", () => send({t:"start"}))); s.append(S.solo ? btn("soft","Back to the home screen", () => send({t:"close"})) : btn("soft","Change game or rules", () => send({t:"lobby"})), ...(S.solo ? [] : [btn("link","Close the table", endSheet)])); }
+    else s.append(el("p","mid",`Waiting for ${hostName()} to start the next round`), btn("link","Leave the table", endSheet));
   }, true);
 }
 
@@ -356,14 +439,14 @@ function floatReaction(m) {
   e.animate([{transform:"translate(-50%,-50%) scale(.3)",opacity:0},{transform:"translate(-50%,-60%) scale(1.15)",opacity:1,offset:.15},{transform:"translate(-50%,-70%) scale(1)",opacity:1,offset:.75},{transform:"translate(-50%,-140%) scale(1)",opacity:0}], 2200).onfinish = () => e.remove(); beep([700,900], "sine", .06);
 }
 
-/* The app's back button. Answers "done" when the page handled it, "exit" at the home screen, or "ask" at a table. */
+/* The app's back button. Answers "done" when the page handled it, "exit" at the home screen, or "ask" to let the app ask. */
 window.onBack = () => {
   if (modalKind && modalKind !== "over" && modalKind !== "pass") { dismiss(); return "done"; }
   if (!$("home").hidden) return "exit";
-  if (!$("join").hidden) { if (secret) { opening = null; showHome(); return "done"; } return "ask"; }
-  if (S && S.host && S.solo && !S.local) { send({t:"close"}); return "done"; }
-  if (S && S.host && S.phase === "lobby") { closeTable(); return "done"; }
-  return "ask";
+  if (!$("join").hidden) { if (secret) { opening = null; showHome(); } else goHome(); return "done"; }
+  if (S) { endSheet(); return "done"; }
+  if (inApp) { goHome(); return "done"; }
+  return secret ? "exit" : "ask";
 };
 
 function boot() {

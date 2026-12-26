@@ -5,7 +5,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import java.security.SecureRandom
 import kotlin.random.Random
+import kotlin.random.asKotlinRandom
 
 const val SEATS = 6
 const val FACES = 16
@@ -13,6 +15,8 @@ const val REACTIONS = 6
 /** How long to wait for somebody who has already missed two turns. */
 private const val AWAY_TURN = 3_000L
 private val EMPTY = JsonObject(emptyMap())
+/** Set when the host means to end a game that is still being played. */
+private val JsonObject.stopping get() = (this["stop"] as? JsonPrimitive)?.booleanOrNull == true
 
 class Conn {
     val out = Channel<String>(64)
@@ -34,6 +38,9 @@ class Player(val id: String, token: String, var name: String, val host: Boolean,
     var missed = 0
     val connected get() = bot || local || conn != null
     val here get() = bot || local || (conn != null && missed < 2)
+    /** Why this person isn't looking at the table: "hidden" (locked phone or another app), "closed" (left the page), "lost" (no connection) or empty. */
+    var why = ""
+    val on get() = here && (bot || local || why.isEmpty())
 }
 
 /** The one table this phone hosts: who is seated, which game is on and whose turn it is. Works the same for every game. */
@@ -41,7 +48,8 @@ class Room(
     private val scope: CoroutineScope,
     private val hostSecret: String,
     private val joinUrls: () -> List<String>,
-    private val rng: Random = Random.Default,
+    /** Rolls every dice and shuffles every deck. Secure, so nobody can work out what comes next. */
+    private val rng: Random = SecureRandom().asKotlinRandom(),
     private val awayDelay: Long = 12_000,
     /** Called with the host's name when friends can join, and null when they can't. */
     private val onTable: (String?) -> Unit = {},
@@ -52,12 +60,16 @@ class Room(
     private val rules = GameKind.entries.associateWith { it.tidy(EMPTY) }.toMutableMap()
     private var match: Match? = null
     private var roundNumber = 0
+    /** Drawn at random for the first round. After that everyone gets a turn to go first. */
+    private var opener = 0
     private var gained = 0
     private var champion: String? = null
     /** Practice against bots: nobody can join and the table isn't announced. */
     private var solo = false
     /** Pass and play: everybody shares the host's phone, so the host's taps count for whoever's turn it is. */
     private var local = false
+    /** Whether screens point out what can be played. The host decides for the whole table, so nobody has an edge. */
+    private var hints = false
     private var nextId = 1
     private var urls = joinUrls()
     private var autoJob: Job? = null
@@ -95,7 +107,7 @@ class Room(
             val clean = tidy(name)
             if (clean.isEmpty()) { conn.send(msg("needName")); return null }
             // A phone whose browser lost its seat, for example after the hotspot restarted with a new address.
-            val away = players.find { !it.pureBot && !it.host && it.conn == null && it.name.equals(clean, true) }
+            val away = players.find { !it.pureBot && !it.host && (it.conn == null || it.why.isNotEmpty()) && it.name.equals(clean, true) }
             if (away != null && claim == null) { conn.send(msg("yours") { put("name", away.name) }); return null }
             if (claim == true) p = away?.retake(token)
         }
@@ -110,7 +122,7 @@ class Room(
         seat.conn?.takeIf { it !== conn }?.let { it.send(msg("replaced")); it.out.close() }
         seat.conn = conn
         seat.bot = false
-        seat.missed = 0
+        back(seat)
         broadcast(emptyList())
         seat
     }
@@ -118,13 +130,27 @@ class Room(
     suspend fun gone(p: Player, conn: Conn) = lock.withLock {
         if (p.conn !== conn) return@withLock
         p.conn = null
+        if (p.why.isEmpty()) p.why = "lost"
         broadcast(emptyList())
+    }
+
+    /** Somebody is looking at the table again. */
+    private fun back(p: Player) {
+        if (p.why.isNotEmpty() && p.missed > 0) p.conn?.send(msg("note") { put("text", "Welcome back. Your turns were played for you.") })
+        p.why = ""
+        p.missed = 0
     }
 
     suspend fun handle(p: Player, m: JsonObject) = lock.withLock {
         if (p !in players) return@withLock
-        p.missed = 0
-        val playing = match?.let { it.winner == null } ?: false
+        if (m.str("t") == "away") {
+            // Browsers report a closing page as closed first and hidden right after.
+            if (p.why != "closed") p.why = if (m.str("why") == "closed") "closed" else "hidden"
+            broadcast(emptyList())
+            return@withLock
+        }
+        back(p)
+        val playing = match?.let { !it.over } ?: false
         var error: String? = null
         when (m.str("t")) {
             "react" -> { react(p, m.int("e") ?: -1); return@withLock }
@@ -135,13 +161,14 @@ class Room(
             }
             "here" -> {} // any tap brings an away player back
             "leave" -> if (!p.host) unseat(p, "left")
-            "start" -> error = if (p.host) start() else "Only the host can start"
+            "start" -> error = if (p.host) { if (m.stopping) stop(); start() } else "Only the host can start"
             "game" -> if (p.host && !playing) GameKind.entries.find { it.id == m.str("game") }?.let(::choose)
             "rules" -> if (p.host && !playing) rules[kind] = kind.tidy(m)
+            "hints" -> if (p.host) hints = m.flag("on")
             "solo" -> if (p.host && match == null) error = solo()
             "local" -> if (p.host && match == null) error = passAndPlay(p, m)
             "close" -> if (p.host) { close(); return@withLock }
-            "lobby" -> if (p.host && !playing) { match = null; resetIfDone() }
+            "lobby" -> if (p.host && (!playing || m.stopping)) { stop(); resetIfDone() }
             "addBot" -> if (p.host && match == null) error = addBot()
             "remove" -> {
                 val target = players.find { it.id == m.str("id") }
@@ -174,8 +201,14 @@ class Room(
         clearScores()
     }
 
+    /** The host ends a game before it is won. Nobody scores, and seats that a bot was only minding are freed. */
+    private fun stop() {
+        match = null
+        players.removeAll { it.bot && !it.pureBot }
+    }
+
     private fun start(): String? {
-        if (match != null && match!!.winner == null) return null
+        if (match != null && !match!!.over) return null
         // Seats that a bot was only minding are freed between rounds.
         if (match != null) players.removeAll { it.bot && !it.pureBot }
         if (players.size < 2) return "You need at least 2 players. Add a bot to try it out"
@@ -183,9 +216,9 @@ class Room(
         // With more people than places, whoever has waited longest plays, and people go before bots.
         val picked = players.sortedWith(compareBy({ it.bot }, { it.played })).take(kind.max)
         val order = players.filter { it in picked }
-        roundNumber++
+        if (roundNumber++ == 0) opener = rng.nextInt(order.size)
         for (p in order) { p.played = roundNumber; p.missed = 0 }
-        match = kind.start(order.map { it.id }, rng, roundNumber - 1, rules.getValue(kind))
+        match = kind.start(order.map { it.id }, rng, opener + roundNumber - 1, rules.getValue(kind))
         return null
     }
 
@@ -204,7 +237,7 @@ class Room(
     private fun solo(): String? {
         solo = true
         onTable(null)
-        while (players.size < 4) addBot()
+        while (players.size <= kind.bots) addBot()
         return start()
     }
 
@@ -224,11 +257,14 @@ class Room(
         return start()
     }
 
+    /** The app is closing: tell everyone, so nobody keeps looking for the table. */
+    suspend fun shut() = lock.withLock { close() }
+
     /** The host goes back to the home screen: everybody leaves and the table starts fresh. */
     private fun close() {
         for (p in players) p.conn?.let { it.send(msg(if (p.host) "home" else "closed")); if (!p.host) it.out.close() }
         players.clear()
-        match = null; roundNumber = 0; champion = null; solo = false; local = false
+        match = null; roundNumber = 0; champion = null; solo = false; local = false; hints = false
         onTable(null)
         scheduleAuto()
     }
@@ -251,7 +287,7 @@ class Room(
     private fun unseat(p: Player, why: String) {
         p.conn?.let { it.send(msg(why)); it.out.close() }
         p.conn = null
-        val playing = match?.let { it.winner == null && p.id in it.players } ?: false
+        val playing = match?.let { !it.over && p.id in it.players } ?: false
         if (playing) p.bot = true else players -= p
     }
 
@@ -270,17 +306,24 @@ class Room(
     /** Moves for bots, for people whose phone dropped off and for anyone out of time, so the table never gets stuck. */
     private fun scheduleAuto() {
         val m = match
-        val p = m?.takeIf { it.winner == null }?.let { x -> players.find { it.id == x.current } }
+        val p = m?.takeIf { !it.over }?.let { x -> players.find { it.id == x.current } }
         val limit = if (local) 0 else rules.getValue(kind).int("timer") ?: 0
-        val key = if (p == null || (!p.bot && p.connected && limit == 0)) "" else "$roundNumber/${m.actions}/${p.id}/${p.bot}/${p.connected}/${p.here}"
+        val key = when {
+            p == null -> ""
+            p.bot -> "bot"
+            // Playing alone, the game simply waits for you.
+            solo && p.why.isNotEmpty() -> ""
+            limit == 0 && p.connected -> if (p.local) "" else p.why
+            else -> "${p.connected}/${p.here}"
+        }.let { if (it.isEmpty()) "" else "$roundNumber/${m!!.actions}/${p!!.id}/$it" }
         if (key == autoKey) return
         autoKey = key
         autoJob?.cancel()
         deadline = 0
         if (key.isEmpty()) return
-        val late = !p!!.bot && p.connected
+        val late = !p!!.bot && p.connected && limit > 0
         if (late && p.here) deadline = System.currentTimeMillis() + limit * 1000L
-        val pause = if (p.missed >= 2) AWAY_TURN else if (late) limit * 1000L + 500 else if (!p.bot) awayDelay else m!!.botPause().random()
+        val pause = if (p.missed >= 2) AWAY_TURN else if (late) limit * 1000L + 500 else if (!p.bot) (if (p.connected) awayDelay * 2 else awayDelay) else m!!.botPause().random()
         autoJob = scope.launch {
             delay(pause)
             lock.withLock {
@@ -296,25 +339,25 @@ class Room(
 
     private fun view(me: Player, events: List<JsonObject>) = buildJsonObject {
         val m = match
-        val over = m?.winner != null
+        val over = m?.over == true
         val viewer = if (local && m != null) m.current else me.id
         put("t", "state"); put("game", kind.id)
         put("phase", if (m == null) "lobby" else if (over) "over" else "playing")
         put("you", viewer); put("host", me.host); put("local", local); put("round", roundNumber)
-        put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion)
+        put("max", SEATS); put("plays", kind.max); put("solo", solo); put("champ", champion); put("hints", hints)
         put("rules", rules.getValue(kind))
         putJsonArray("urls") { urls.forEach { add(it) } }
         putJsonArray("players") {
             for (p in players) addJsonObject {
                 put("id", p.id); put("name", p.name); put("bot", p.bot); put("host", p.host); put("face", p.face)
-                put("on", p.here); put("score", p.score); put("wins", p.wins)
+                put("on", p.on); if (!p.on) put("why", p.why); put("score", p.score); put("wins", p.wins)
                 put("in", m != null && p.id in m.players)
                 m?.seat(this, p.id)
             }
         }
         if (m != null) {
             putJsonArray("order") { m.players.forEach { add(it) } }
-            put("turn", m.current); put("winner", m.winner); put("gained", if (over) gained else 0)
+            put("turn", m.current); put("winner", m.winner); put("gained", if (m.winner != null) gained else 0)
             if (deadline > 0) put("left", (deadline - System.currentTimeMillis()).coerceAtLeast(0))
             m.view(this, viewer)
         }
